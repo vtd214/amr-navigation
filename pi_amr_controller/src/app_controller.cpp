@@ -33,7 +33,7 @@ AppController::AppController(
 
   this->declare_parameter<std::string>(
     "serial_port",
-    "/dev/ttyACM1"
+    "/dev/ttyACM2"
   );
 
   this->declare_parameter<double>(

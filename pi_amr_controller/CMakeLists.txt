@@ -96,10 +96,9 @@ if(BUILD_TESTING)
 
 endif()
 
-install(
-  DIRECTORY config
+install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}
-) 
+)
 # =========================
 # END ROS 2 PACKAGE
 # =========================
