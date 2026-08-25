@@ -24,8 +24,7 @@ find_package(tf2_ros REQUIRED)              # Dùng TransformBroadcaster để p
 # CREATE EXECUTABLE
 # =========================
 
-add_executable(app_controller               # Tạo executable tên "app_controller"
-  src/main.cpp                              # File chứa hàm main()
+add_executable(app_controller_node               # Tạo executable tên "app_controller"
   src/app_controller.cpp                    # File chứa logic AppController
 )
 
@@ -34,7 +33,7 @@ add_executable(app_controller               # Tạo executable tên "app_control
 # HEADER DIRECTORY
 # =========================
 
-target_include_directories(app_controller PUBLIC
+target_include_directories(app_controller_node PUBLIC
 
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   # Khi đang build, compiler tìm header trong pi_amr_controller/include/
@@ -48,7 +47,7 @@ target_include_directories(app_controller PUBLIC
 # LINK ROS 2 DEPENDENCIES
 # =========================
 
-ament_target_dependencies(app_controller
+ament_target_dependencies(app_controller_node
   rclcpp                                     # Cho rclcpp::Node, timer, publisher...
   geometry_msgs                              # Cho geometry_msgs::msg::Twist
   nav_msgs                                   # Cho nav_msgs::msg::Odometry
@@ -63,11 +62,11 @@ ament_target_dependencies(app_controller
 # =========================
 
 install(
-  TARGETS app_controller                     # Install executable app_controller
+  TARGETS app_controller_node                     # Install executable app_controller
   DESTINATION lib/${PROJECT_NAME}
   # ROS 2 sẽ đặt executable tại: install/pi_amr_controller/lib/pi_amr_controller/app_controller
   #
-  # Nhờ đó mới chạy được: ros2 run pi_amr_controller app_controller
+  # Nhờ đó mới chạy được: ros2 run pi_amr_controller app_controller_node
 )
 
 # INSTALL CONFIG

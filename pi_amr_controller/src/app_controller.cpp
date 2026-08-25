@@ -1321,3 +1321,10 @@ void AppController::update_loop()
 
   last_time_ = current_time;
 }
+
+int main(int argc, char* argv[]) {
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<AppController>());
+  rclcpp::shutdown();
+  return 0;
+}
