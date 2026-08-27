@@ -63,7 +63,7 @@ AppController::AppController(
 
   this->declare_parameter<double>(
     "longitudinal_gain",
-    1.0
+    -1.0
   );
 
   this->declare_parameter<double>(
@@ -73,7 +73,7 @@ AppController::AppController(
 
   this->declare_parameter<double>(
     "angular_gain",
-    1.0
+    -1.0
   );
 
   /* ---------------- Read parameters ---------------- */

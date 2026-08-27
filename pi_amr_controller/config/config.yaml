@@ -9,6 +9,6 @@ app_controller_node:
     max_wheel_speed_mps: 2.0
     cmd_vel_timeout: 0.5
 
-    longitudinal_gain: 1.0
+    longitudinal_gain: -1.0
     lateral_gain: 1.0
-    angular_gain: 1.0
+    angular_gain: -1.0
