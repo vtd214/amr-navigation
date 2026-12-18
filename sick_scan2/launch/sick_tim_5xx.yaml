@@ -1,0 +1,4 @@
+sick_generic_caller:
+  ros__parameters:
+    - hostname : "192.168.1.77"
+    - a_string : "Hello world"

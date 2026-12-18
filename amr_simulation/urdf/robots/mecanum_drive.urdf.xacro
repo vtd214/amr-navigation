@@ -1,0 +1,87 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="rosmaster_x3">
+
+    <xacro:property name="M_PI" value="3.1415926535897931" />
+
+    <xacro:arg name="robot_name" default="mecanum"/>
+    <xacro:arg name="prefix" default=""/>
+    <xacro:arg name="use_gazebo" default="false"/>
+    <xacro:arg name="controllers_file" default="$(optenv CONFIG_FOLDER /var/amr/config)/mecanum/ros2_controllers.yaml"/>
+
+    <!-- Changed rosmaster_x3_base to mecanum_base -->
+    <xacro:include filename="$(find amr_simulation)/urdf/mech/mecanum_base.urdf.xacro"/>
+    <xacro:include filename="$(find amr_simulation)/urdf/mech/mecanum_wheel.urdf.xacro"/>
+    <xacro:include filename="$(find amr_simulation)/urdf/sensors/rgbd_camera.urdf.xacro"/>
+    <xacro:include filename="$(find amr_simulation)/urdf/sensors/lidar.urdf.xacro"/>
+    <!-- <xacro:include filename="$(find amr_simulation)/urdf/sensors/imu.urdf.xacro"> -->
+    <!-- Note: imu.urdf.xacro was removed because it is missing from the sensors/ directory -->
+
+    <!-- Instantiate base (check if macro inside mecanum_base.urdf.xacro is named mecanum_base or rosmaster_x3_base) -->
+    <xacro:mecanum_base prefix="$(arg prefix)"/>
+
+    <xacro:mecanum_wheel
+      prefix="$(arg prefix)"
+      side="front_left"
+      x_reflect="1"
+      y_reflect="1"/>
+
+    <xacro:mecanum_wheel
+      prefix="$(arg prefix)"
+      side="front_right"
+      x_reflect="1"
+      y_reflect="-1"/>
+
+    <xacro:mecanum_wheel
+      prefix="$(arg prefix)"
+      side="back_left"
+      x_reflect="-1"
+      y_reflect="1"/>
+
+    <xacro:mecanum_wheel
+      prefix="$(arg prefix)"
+      side="back_right"
+      x_reflect="-1"
+      y_reflect="-1"/>
+
+    <!-- <xacro:rgbd_camera
+      prefix="$(arg prefix)"
+      camera_name="cam_1"
+      xyz_offset="0.105 0 0.05"
+      rpy_offset="0 -0.50 0"/> -->
+
+    <xacro:lidar_sensor
+      prefix="$(arg prefix)"
+      parent="base_link"
+      frame_id="laser_frame"
+      xyz_offset="0 0 0.0825"
+      rpy_offset="0 0 0"
+      mesh_xyz_offset="0 0 0"
+      mesh_rpy_offset="${-M_PI/2} 0 0"
+      topic_name="scan"/>
+
+    <!-- If you need the IMU sensor, create sensors/imu.urdf.xacro first before uncommenting this:
+    <xacro:imu_sensor
+      prefix="$(arg prefix)"
+      parent="base_link"
+      frame_id="imu"
+      xyz_offset="0 0 0.006"
+      rpy_offset="0 0 0"
+      update_rate="15.0"
+      topic_name="imu/data"/>
+    -->
+
+    <xacro:include filename="$(find amr_simulation)/urdf/control/velocity_control_plugin.urdf.xacro" />
+    <!-- <xacro:load_velocity_control_plugin use_gazebo="$(arg use_gazebo)"/> -->
+
+    <xacro:include filename="$(find amr_simulation)/urdf/control/gazebo_sim_ros2_control.urdf.xacro" />
+    <xacro:load_gazebo_sim_ros2_control_plugin
+      robot_name="$(arg robot_name)"
+      controllers_file="$(arg controllers_file)"
+      use_gazebo="$(arg use_gazebo)"/>
+
+    <xacro:include filename="$(find amr_simulation)/urdf/control/mecanum_ros2_control.urdf.xacro" />
+    <xacro:mecanum_ros2_control
+      prefix="$(arg prefix)"
+      use_gazebo="$(arg use_gazebo)"/>
+
+</robot>
