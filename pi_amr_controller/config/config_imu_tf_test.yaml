@@ -1,0 +1,9 @@
+# TEST params (feature/imu-tf-base-link). Names match what app_controller.cpp
+# actually declares (port_name, wheel_radius, base_x, base_y).
+# base_x = half wheelbase a, base_y = half track width b (measured 2026-12-18).
+app_controller_node:
+  ros__parameters:
+    port_name: "/dev/ttyACM0"
+    wheel_radius: 0.0485
+    base_x: 0.170055
+    base_y: 0.167845
