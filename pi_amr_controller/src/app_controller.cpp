@@ -1,5 +1,7 @@
 #include "app_controller.hpp"
 
+#include <algorithm>
+
 PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
 : Node("pi_amr_controller", options)
 {
@@ -38,6 +40,22 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->get_parameter("odom_wz_variance", odom_wz_variance_);
     this->get_parameter("odom_pose_xy_variance", odom_pose_xy_variance_);
     this->get_parameter("odom_pose_yaw_variance", odom_pose_yaw_variance_);
+    this->declare_parameter<bool>("yaw_rate_loop_enable", yaw_rate_loop_enable_);
+    this->declare_parameter<double>("yaw_rate_kp", yaw_rate_kp_);
+    this->declare_parameter<double>("yaw_rate_ki", yaw_rate_ki_);
+    this->declare_parameter<double>("yaw_rate_max_cmd", yaw_rate_max_cmd_);
+    this->declare_parameter<double>("yaw_rate_deadband", yaw_rate_deadband_);
+    this->declare_parameter<double>("yaw_rate_imu_timeout_s", yaw_rate_imu_timeout_s_);
+    this->get_parameter("yaw_rate_loop_enable", yaw_rate_loop_enable_);
+    this->get_parameter("yaw_rate_kp", yaw_rate_kp_);
+    this->get_parameter("yaw_rate_ki", yaw_rate_ki_);
+    this->get_parameter("yaw_rate_max_cmd", yaw_rate_max_cmd_);
+    this->get_parameter("yaw_rate_deadband", yaw_rate_deadband_);
+    this->get_parameter("yaw_rate_imu_timeout_s", yaw_rate_imu_timeout_s_);
+    this->declare_parameter<double>("rotate_vx_comp", rotate_vx_comp_);
+    this->declare_parameter<double>("rotate_vy_comp", rotate_vy_comp_);
+    this->get_parameter("rotate_vx_comp", rotate_vx_comp_);
+    this->get_parameter("rotate_vy_comp", rotate_vy_comp_);
     if (lateral_sign_ != 1.0 && lateral_sign_ != -1.0) {
         RCLCPP_WARN(this->get_logger(), "lateral_sign must be +1 or -1; got %.3f, using -1", lateral_sign_);
         lateral_sign_ = -1.0;
@@ -52,6 +70,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     //imu
     imu_feedback_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>("imu/gyro_z_feedback", 10); //moi tao 16/11
     imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("imu/data", rclcpp::SensorDataQoS());
+    // [wz_cmd, gyro_z, wz_sent, integral]
+    yaw_rate_debug_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>("yaw_rate_loop/debug", 10);
     
     // Topic phản hồi cho GUI
     wheel_telemetry_pub_ = this->create_publisher<amr_common::msg::WheelTelemetry>("/wheel_telemetry", 10);
@@ -84,6 +104,13 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     RCLCPP_INFO(this->get_logger(),
         "PiAmrController started: base_x=%.6f base_y=%.6f r=%.4f lateral_sign=%+.0f publish_tf=%s imu_frame=%s",
         base_x_, base_y_, radius_, lateral_sign_, publish_tf_ ? "true" : "false", imu_frame_id_.c_str());
+    RCLCPP_INFO(this->get_logger(),
+        "yaw-rate loop: %s kp=%.3f ki=%.3f max_cmd=%.3f rad/s deadband=%.3f imu_timeout=%.3f s",
+        yaw_rate_loop_enable_ ? "ON" : "off", yaw_rate_kp_, yaw_rate_ki_, yaw_rate_max_cmd_,
+        yaw_rate_deadband_, yaw_rate_imu_timeout_s_);
+    RCLCPP_INFO(this->get_logger(),
+        "spin-drift compensation: rotate_vx_comp=%.4f rotate_vy_comp=%.4f (m/s per rad/s)",
+        rotate_vx_comp_, rotate_vy_comp_);
 }
 
 PiAmrController::~PiAmrController()
@@ -141,19 +168,86 @@ void PiAmrController::initSerial()
 
 void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg)
 {
-    target_vx_ = msg->linear.x;
-    target_vy_ = lateral_sign_ * msg->linear.y;
+    const double previous_wz = target_wz_;
     target_wz_ = msg->angular.z;
 
-    // Mecanum inverse kinematics (m/s per wheel):
+    // A new rotation request (start, stop or reversal) restarts the integral.
+    if (std::fabs(target_wz_) < yaw_rate_deadband_ ||
+        (previous_wz * target_wz_) < 0.0) {
+        yaw_rate_integral_ = 0.0;
+    }
+
+    const double wz_sent = yawRateLoopOutput();
+    yaw_rate_wz_sent_ = wz_sent;
+
+    // Spin-drift compensation in the REP-103 body frame (+y = left), before
+    // lateral_sign_. It scales with the wz actually sent (the wheel motion
+    // that causes the drift). With both gains 0 nothing changes.
+    target_vx_ = msg->linear.x + rotate_vx_comp_ * wz_sent;
+    target_vy_ = lateral_sign_ * (msg->linear.y + rotate_vy_comp_ * wz_sent);
+
+    // Mecanum inverse kinematics (m/s per wheel), as sent to the STM32:
     // v1: Front Left, v2: Front Right, v3: Rear Left, v4: Rear Right
     double k = (base_x_ + base_y_);
-    target_v_[0] = target_vx_ - target_vy_ - k * target_wz_;
-    target_v_[1] = target_vx_ + target_vy_ + k * target_wz_;
-    target_v_[2] = target_vx_ + target_vy_ - k * target_wz_;
-    target_v_[3] = target_vx_ - target_vy_ + k * target_wz_;
+    target_v_[0] = target_vx_ - target_vy_ - k * wz_sent;
+    target_v_[1] = target_vx_ + target_vy_ + k * wz_sent;
+    target_v_[2] = target_vx_ + target_vy_ - k * wz_sent;
+    target_v_[3] = target_vx_ - target_vy_ + k * wz_sent;
 
-    sendTargetVelocity(target_vx_, target_vy_, target_wz_);
+    sendTargetVelocity(target_vx_, target_vy_, wz_sent);
+}
+
+double PiAmrController::yawRateLoopOutput() const
+{
+    if (!yaw_rate_loop_enable_ || std::fabs(target_wz_) < yaw_rate_deadband_ || !yaw_rate_have_imu_) {
+        return target_wz_;
+    }
+    const double age = (this->now() - yaw_rate_last_imu_time_).seconds();
+    if (age < 0.0 || age > yaw_rate_imu_timeout_s_) {
+        return target_wz_;  // stale IMU: open loop, never guess
+    }
+    const double error = target_wz_ - yaw_rate_last_gyro_;
+    double out = target_wz_ + yaw_rate_kp_ * error + yaw_rate_ki_ * yaw_rate_integral_;
+    // Never reverse the requested direction, never exceed the limit.
+    if (target_wz_ > 0.0) {
+        out = std::clamp(out, 0.0, yaw_rate_max_cmd_);
+    } else {
+        out = std::clamp(out, -yaw_rate_max_cmd_, 0.0);
+    }
+    return out;
+}
+
+void PiAmrController::updateYawRateLoop(double gyro_z_rad_s)
+{
+    const rclcpp::Time now = this->now();
+    double dt = yaw_rate_have_imu_ ? (now - yaw_rate_last_imu_time_).seconds() : 0.0;
+    yaw_rate_last_gyro_ = gyro_z_rad_s;
+    yaw_rate_last_imu_time_ = now;
+    yaw_rate_have_imu_ = true;
+
+    if (!yaw_rate_loop_enable_ || std::fabs(target_wz_) < yaw_rate_deadband_) {
+        yaw_rate_integral_ = 0.0;
+        return;
+    }
+    if (dt <= 0.0 || dt > yaw_rate_imu_timeout_s_) {
+        return;  // first sample or gap: do not integrate across it
+    }
+
+    const double error = target_wz_ - gyro_z_rad_s;
+    const double previous_integral = yaw_rate_integral_;
+    yaw_rate_integral_ += error * dt;
+
+    // Anti-windup: keep the integral only if the output is not saturated in
+    // the direction the error pushes.
+    const double unclamped = target_wz_ + yaw_rate_kp_ * error + yaw_rate_ki_ * yaw_rate_integral_;
+    const double out = yawRateLoopOutput();
+    if (std::fabs(unclamped - out) > 1e-9 && (unclamped - out) * error > 0.0) {
+        yaw_rate_integral_ = previous_integral;
+    }
+
+    std_msgs::msg::Float64MultiArray dbg;
+    dbg.data = {target_wz_, gyro_z_rad_s, yawRateLoopOutput(), yaw_rate_integral_};
+    yaw_rate_debug_pub_->publish(dbg);
 }
 
 void PiAmrController::pidCallback(const amr_common::msg::WheelTelemetry::SharedPtr msg)

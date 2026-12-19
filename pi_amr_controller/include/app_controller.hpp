@@ -45,6 +45,8 @@ private:
     void processSerialData(); // Hàm bóc tách dữ liệu linh hoạt (vận tốc & PID)
     
     bool handleImuFeedback(const uint8_t *frame); //moi them
+    void updateYawRateLoop(double gyro_z_rad_s);
+    double yawRateLoopOutput() const;
 
     void updateLoop();
     uint8_t calculateCRC(const uint8_t* data, std::size_t length);
@@ -83,6 +85,27 @@ private:
     double odom_wz_variance_{1.0e3};
     double odom_pose_xy_variance_{1.0e-2};
     double odom_pose_yaw_variance_{1.0e3};
+
+    // Yaw-rate loop (O layout): the commanded wz is corrected with the IMU
+    // gyro z so that the body turns at the requested rate despite roller slip.
+    // wz_sent = wz_cmd + kp*e + ki*integral(e), e = wz_cmd - gyro_z.
+    bool yaw_rate_loop_enable_{false};
+    double yaw_rate_kp_{1.0};
+    double yaw_rate_ki_{4.0};
+    double yaw_rate_max_cmd_{1.2};        // |wz_sent| limit, rad/s
+    double yaw_rate_deadband_{0.02};      // |wz_cmd| below this: loop off
+    double yaw_rate_imu_timeout_s_{0.15};
+    double yaw_rate_integral_{0.0};
+    double yaw_rate_last_gyro_{0.0};
+    rclcpp::Time yaw_rate_last_imu_time_{0, 0, RCL_ROS_TIME};
+    bool yaw_rate_have_imu_{false};
+    double yaw_rate_wz_sent_{0.0};
+
+    // Spin-drift compensation (m/s per rad/s of commanded wz), applied in the
+    // REP-103 body frame before lateral_sign_. 0 = disabled (default).
+    double rotate_vx_comp_{0.0};
+    double rotate_vy_comp_{0.0};
+    rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr yaw_rate_debug_pub_;
 
     // Speeds & Pose
     double target_vx_{0.0}, target_vy_{0.0}, target_wz_{0.0};

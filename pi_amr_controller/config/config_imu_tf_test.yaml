@@ -22,3 +22,18 @@
     odom_wz_variance: 1.0e3
     odom_pose_xy_variance: 1.0e-2
     odom_pose_yaw_variance: 1.0e3
+    # Yaw-rate loop on the IMU gyro z (feature/imu-yaw-rate-loop).
+    # Floor tests 2026-12-19 with wheel PI: body turned 0.25-0.37 of the
+    # commanded rate (roller slip). ki 4 / kp 1 give a loop crossover of
+    # ~1-1.5 rad/s for that plant gain; max_cmd 1.2 rad/s keeps every wheel
+    # below 0.41 m/s (k = base_x + base_y = 0.338 m), inside the tested range.
+    yaw_rate_loop_enable: true
+    yaw_rate_kp: 1.0
+    yaw_rate_ki: 4.0
+    yaw_rate_max_cmd: 1.2
+    yaw_rate_deadband: 0.02
+    yaw_rate_imu_timeout_s: 0.15
+    # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
+    # frame). 0 = off; to be tuned on the floor (direction not known yet).
+    rotate_vx_comp: 0.0
+    rotate_vy_comp: 0.0

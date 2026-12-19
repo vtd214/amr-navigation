@@ -49,6 +49,7 @@ bool PiAmrController::handleImuFeedback(const uint8_t *frame)
     imu.angular_velocity_covariance[8] = imu_gyro_z_variance_;
     imu.linear_acceleration_covariance[0] = -1.0;
     imu_pub_->publish(imu);
+    updateYawRateLoop(imu.angular_velocity.z);
     (void)timestamp_ms;
     return true;
 }
