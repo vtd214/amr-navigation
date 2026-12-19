@@ -30,7 +30,7 @@
     yaw_rate_loop_enable: true
     yaw_rate_kp: 1.0
     yaw_rate_ki: 4.0
-    yaw_rate_max_cmd: 1.0          # room tests: wheels <= 0.34 m/s
+    yaw_rate_max_cmd: 0.7          # body rate saturates ~0.25 rad/s; higher only adds slip
     yaw_rate_deadband: 0.02
     yaw_rate_imu_timeout_s: 0.3    # IMU gaps up to 0.24 s seen with UART noise
     yaw_rate_stall_ratio: 0.3
@@ -38,4 +38,4 @@
     # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
     # frame). 0 = off; to be tuned on the floor (direction not known yet).
     rotate_vx_comp: 0.0
-    rotate_vy_comp: 0.0
+    rotate_vy_comp: -0.08          # c1a: lateral drift ~ +0.16 m/s per rad/s sent; start at half
