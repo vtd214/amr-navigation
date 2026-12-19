@@ -2,11 +2,7 @@
 
 bool PiAmrController::handleImuFeedback(const uint8_t *frame)
 {
-    constexpr std::size_t checksum_index = 9;
-
-    if (calculateCRC(frame, checksum_index) != frame[checksum_index]) {
-        return false;
-    }
+    // The checksum (XOR or CRC-16) is verified by processSerialData().
 
     const uint32_t timestamp_ms =
         (static_cast<uint32_t>(frame[3]) << 24) |

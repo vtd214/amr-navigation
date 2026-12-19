@@ -50,10 +50,21 @@ private:
 
     void updateLoop();
     uint8_t calculateCRC(const uint8_t* data, std::size_t length);
+    static uint16_t calculateCRC16(const uint8_t* data, std::size_t length);
+    // Fill frame[1] and the checksum for the configured format; frame must
+    // have room for payload_len + 2 bytes. Returns the bytes to send.
+    std::size_t finishFrame(uint8_t* frame, std::size_t payload_len) const;
+    // Checksum of a received frame whose legacy (XOR) size is legacy_len.
+    static bool frameValid(const uint8_t* frame, std::size_t legacy_len, bool crc16);
     int16_t velocityToInt16(double velocity_m_s);
 
     // Serial parameters
     int serial_fd_{-1};
+    // "xor": AA 55 ... xor8 (legacy). "crc16": AA 56 ... CRC-16/CCITT-FALSE
+    // big-endian. Received frames are accepted in both formats.
+    std::string uart_checksum_{"xor"};
+    bool tx_crc16_{false};
+    uint64_t rx_crc16_frames_{0}, rx_xor_frames_{0};
     std::string port_name_;
     std::vector<uint8_t> serial_rx_buffer_;
 

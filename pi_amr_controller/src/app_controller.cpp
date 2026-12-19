@@ -12,6 +12,14 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->declare_parameter<double>("base_y", 0.2);
 
     this->get_parameter("port_name", port_name_);
+    this->declare_parameter<std::string>("uart_checksum", uart_checksum_);
+    this->get_parameter("uart_checksum", uart_checksum_);
+    if (uart_checksum_ != "xor" && uart_checksum_ != "crc16") {
+        RCLCPP_WARN(this->get_logger(), "uart_checksum must be xor or crc16; got %s, using xor",
+            uart_checksum_.c_str());
+        uart_checksum_ = "xor";
+    }
+    tx_crc16_ = (uart_checksum_ == "crc16");
     this->get_parameter("wheel_radius", radius_);
     this->get_parameter("base_x", base_x_);
     this->get_parameter("base_y", base_y_);
@@ -107,11 +115,14 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         std::chrono::seconds(10),
         [this]() {
             RCLCPP_INFO(this->get_logger(),
-                "telemetry: wheel ok=%lu rejected=%lu | imu ok=%lu rejected=%lu",
+                "telemetry: wheel ok=%lu rejected=%lu | imu ok=%lu rejected=%lu | rx frames xor=%lu crc16=%lu",
                 static_cast<unsigned long>(wheel_frames_ok_), static_cast<unsigned long>(wheel_frames_rejected_),
-                static_cast<unsigned long>(imu_frames_ok_), static_cast<unsigned long>(imu_frames_rejected_));
+                static_cast<unsigned long>(imu_frames_ok_), static_cast<unsigned long>(imu_frames_rejected_),
+                static_cast<unsigned long>(rx_xor_frames_), static_cast<unsigned long>(rx_crc16_frames_));
         });
 
+    RCLCPP_INFO(this->get_logger(),
+        "uart_checksum=%s (tx); rx accepts xor and crc16", uart_checksum_.c_str());
     RCLCPP_INFO(this->get_logger(),
         "PiAmrController started: base_x=%.6f base_y=%.6f r=%.4f lateral_sign=%+.0f publish_tf=%s imu_frame=%s",
         base_x_, base_y_, radius_, lateral_sign_, publish_tf_ ? "true" : "false", imu_frame_id_.c_str());
@@ -316,7 +327,7 @@ void PiAmrController::sendTargetVelocity(const double &vx, const double &vy, con
     int16_t vy_int = velocityToInt16(vy);
     int16_t wz_int = velocityToInt16(wz);
 
-    uint8_t frame[10];
+    uint8_t frame[11];
     frame[0] = 0xAA;
     frame[1] = 0x55;
     frame[2] = 0x01;
@@ -326,9 +337,9 @@ void PiAmrController::sendTargetVelocity(const double &vx, const double &vy, con
     frame[6] = vy_int & 0xFF;
     frame[7] = (wz_int >> 8) & 0xFF;
     frame[8] = wz_int & 0xFF;
-    frame[9] = calculateCRC(frame, 9);
+    const std::size_t frame_len = finishFrame(frame, 9);
 
-    write(serial_fd_, frame, sizeof(frame));
+    write(serial_fd_, frame, frame_len);
 }
 
 void PiAmrController::sendWheelPidParameters(const std::array<double, 4>& kp,
@@ -347,7 +358,7 @@ void PiAmrController::sendWheelPidParameters(const std::array<double, 4>& kp,
     //Byte 27:    CRC-8 (XOR sum of bytes 0 to 26)
 
     // Frame (28 bytes)
-    uint8_t frame[28];
+    uint8_t frame[29];
     frame[0] = 0xAA;
     frame[1] = 0x55;
     frame[2] = 0x02; // CMD 0x02: Set PID 4 wheels
@@ -367,9 +378,9 @@ void PiAmrController::sendWheelPidParameters(const std::array<double, 4>& kp,
     }
 
     // Byte 27 is the XOR CRC of the first 27 bytes (indices 0 to 26)
-    frame[27] = calculateCRC(frame, 27);
+    const std::size_t frame_len = finishFrame(frame, 27);
 
-    write(serial_fd_, frame, sizeof(frame));
+    write(serial_fd_, frame, frame_len);
 }
 
 void PiAmrController::processSerialData()
@@ -384,15 +395,17 @@ void PiAmrController::processSerialData()
     }
 
     while (serial_rx_buffer_.size() >= 10) {
-        if (serial_rx_buffer_[0] == 0xAA && serial_rx_buffer_[1] == 0x55) {
+        const bool header_xor = serial_rx_buffer_[0] == 0xAA && serial_rx_buffer_[1] == 0x55;
+        const bool header_crc16 = serial_rx_buffer_[0] == 0xAA && serial_rx_buffer_[1] == 0x56;
+        if (header_xor || header_crc16) {
             uint8_t cmd = serial_rx_buffer_[2];
+            const std::size_t extra = header_crc16 ? 1 : 0;
 
-            // 1. Wheel velocity feedback (12 bytes)
+            // 1. Wheel velocity feedback (12 bytes legacy, 13 with CRC-16)
             if (cmd == 0x01) {
-                if (serial_rx_buffer_.size() < 12) break;
+                if (serial_rx_buffer_.size() < 12 + extra) break;
 
-                uint8_t crc = calculateCRC(&serial_rx_buffer_[0], 11);
-                if (crc == serial_rx_buffer_[11]) {
+                if (frameValid(serial_rx_buffer_.data(), 12, header_crc16)) {
                     int16_t rpm_v1 = (serial_rx_buffer_[3] << 8) | serial_rx_buffer_[4];
                     int16_t rpm_v2 = (serial_rx_buffer_[5] << 8) | serial_rx_buffer_[6];
                     int16_t rpm_v3 = (serial_rx_buffer_[7] << 8) | serial_rx_buffer_[8];
@@ -418,17 +431,17 @@ void PiAmrController::processSerialData()
                     current_v3_ = v3;
                     current_v4_ = v4;
                     ++wheel_frames_ok_;
+                    ++(header_crc16 ? rx_crc16_frames_ : rx_xor_frames_);
 
-                    serial_rx_buffer_.erase(serial_rx_buffer_.begin(), serial_rx_buffer_.begin() + 12);
+                    serial_rx_buffer_.erase(serial_rx_buffer_.begin(), serial_rx_buffer_.begin() + 12 + extra);
                     continue;
                 }
-            } 
-            // 2. PID feedback from STM32 (10 bytes)
+            }
+            // 2. PID feedback from STM32 (10 bytes legacy, 11 with CRC-16)
             else if (cmd == 0x03) {
-                if (serial_rx_buffer_.size() < 10) break;
+                if (serial_rx_buffer_.size() < 10 + extra) break;
 
-                uint8_t crc = calculateCRC(&serial_rx_buffer_[0], 9);
-                if (crc == serial_rx_buffer_[9]) {
+                if (frameValid(serial_rx_buffer_.data(), 10, header_crc16)) {
                     int16_t kp_int = (serial_rx_buffer_[3] << 8) | serial_rx_buffer_[4];
                     int16_t ki_int = (serial_rx_buffer_[5] << 8) | serial_rx_buffer_[6];
                     int16_t kd_int = (serial_rx_buffer_[7] << 8) | serial_rx_buffer_[8];
@@ -436,16 +449,19 @@ void PiAmrController::processSerialData()
                     current_kp_ = static_cast<double>(kp_int) / 1000.0;
                     current_ki_ = static_cast<double>(ki_int) / 1000.0;
                     current_kd_ = static_cast<double>(kd_int) / 1000.0;
+                    ++(header_crc16 ? rx_crc16_frames_ : rx_xor_frames_);
 
-                    serial_rx_buffer_.erase(serial_rx_buffer_.begin(), serial_rx_buffer_.begin() + 10);
+                    serial_rx_buffer_.erase(serial_rx_buffer_.begin(), serial_rx_buffer_.begin() + 10 + extra);
                     continue;
                 }
             }
-            
+            // 3. IMU gyro z (10 bytes legacy, 11 with CRC-16)
             else if (cmd == 0x04) {
-                constexpr std::size_t imu_frame_size = 10;
+                const std::size_t imu_frame_size = 10 + extra;
                 if (serial_rx_buffer_.size() < imu_frame_size) { break; }
-                if (handleImuFeedback(serial_rx_buffer_.data())) {
+                if (frameValid(serial_rx_buffer_.data(), 10, header_crc16) &&
+                    handleImuFeedback(serial_rx_buffer_.data())) {
+                    ++(header_crc16 ? rx_crc16_frames_ : rx_xor_frames_);
                     serial_rx_buffer_.erase(
                         serial_rx_buffer_.begin(),
                         serial_rx_buffer_.begin() + imu_frame_size);
@@ -554,6 +570,48 @@ uint8_t PiAmrController::calculateCRC(const uint8_t* data, std::size_t length)
         crc ^= data[i];
     }
     return crc;
+}
+
+// CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, xorout 0.
+uint16_t PiAmrController::calculateCRC16(const uint8_t* data, std::size_t length)
+{
+    uint16_t crc = 0xFFFF;
+    for (std::size_t i = 0; i < length; ++i) {
+        crc ^= static_cast<uint16_t>(data[i]) << 8;
+        for (int b = 0; b < 8; ++b) {
+            crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021)
+                                 : static_cast<uint16_t>(crc << 1);
+        }
+    }
+    return crc;
+}
+
+std::size_t PiAmrController::finishFrame(uint8_t* frame, std::size_t payload_len) const
+{
+    if (tx_crc16_) {
+        frame[1] = 0x56;
+        const uint16_t crc = calculateCRC16(frame, payload_len);
+        frame[payload_len] = static_cast<uint8_t>(crc >> 8);
+        frame[payload_len + 1] = static_cast<uint8_t>(crc & 0xFF);
+        return payload_len + 2;
+    }
+    frame[1] = 0x55;
+    uint8_t x = 0;
+    for (std::size_t i = 0; i < payload_len; ++i) { x ^= frame[i]; }
+    frame[payload_len] = x;
+    return payload_len + 1;
+}
+
+bool PiAmrController::frameValid(const uint8_t* frame, std::size_t legacy_len, bool crc16)
+{
+    const std::size_t payload_len = legacy_len - 1;
+    if (crc16) {
+        const uint16_t rx = static_cast<uint16_t>((frame[payload_len] << 8) | frame[payload_len + 1]);
+        return calculateCRC16(frame, payload_len) == rx;
+    }
+    uint8_t x = 0;
+    for (std::size_t i = 0; i < payload_len; ++i) { x ^= frame[i]; }
+    return x == frame[payload_len];
 }
 
 int16_t PiAmrController::velocityToInt16(double velocity_m_s)
