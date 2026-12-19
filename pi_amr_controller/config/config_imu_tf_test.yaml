@@ -38,4 +38,6 @@
     # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
     # frame). 0 = off; to be tuned on the floor (direction not known yet).
     rotate_vx_comp: 0.0
-    rotate_vy_comp: -0.18          # c1a 0: 50 cm, c1b -0.08: 25 cm, c1c -0.12: 17 cm (all left)
+    rotate_vy_comp: -0.20          # c1d, cmd 0.3 -> vy -0.06 m/s
+    # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
+    rotate_comp_source: "cmd"

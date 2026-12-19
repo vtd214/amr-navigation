@@ -112,6 +112,9 @@ private:
     // REP-103 body frame before lateral_sign_. 0 = disabled (default).
     double rotate_vx_comp_{0.0};
     double rotate_vy_comp_{0.0};
+    // "sent": scale with the wz sent to the STM32 (after the yaw-rate loop);
+    // "cmd": scale with the wz requested on /cmd_vel.
+    std::string rotate_comp_source_{"sent"};
     rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr yaw_rate_debug_pub_;
 
     // Speeds & Pose

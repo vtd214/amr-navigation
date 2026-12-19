@@ -60,6 +60,13 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->declare_parameter<double>("rotate_vy_comp", rotate_vy_comp_);
     this->get_parameter("rotate_vx_comp", rotate_vx_comp_);
     this->get_parameter("rotate_vy_comp", rotate_vy_comp_);
+    this->declare_parameter<std::string>("rotate_comp_source", rotate_comp_source_);
+    this->get_parameter("rotate_comp_source", rotate_comp_source_);
+    if (rotate_comp_source_ != "sent" && rotate_comp_source_ != "cmd") {
+        RCLCPP_WARN(this->get_logger(), "rotate_comp_source must be sent or cmd; got %s, using sent",
+            rotate_comp_source_.c_str());
+        rotate_comp_source_ = "sent";
+    }
     if (lateral_sign_ != 1.0 && lateral_sign_ != -1.0) {
         RCLCPP_WARN(this->get_logger(), "lateral_sign must be +1 or -1; got %.3f, using -1", lateral_sign_);
         lateral_sign_ = -1.0;
@@ -115,8 +122,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     RCLCPP_INFO(this->get_logger(), "yaw-rate stall guard: ratio=%.2f time=%.1f s",
         yaw_rate_stall_ratio_, yaw_rate_stall_time_s_);
     RCLCPP_INFO(this->get_logger(),
-        "spin-drift compensation: rotate_vx_comp=%.4f rotate_vy_comp=%.4f (m/s per rad/s)",
-        rotate_vx_comp_, rotate_vy_comp_);
+        "spin-drift compensation: rotate_vx_comp=%.4f rotate_vy_comp=%.4f (m/s per rad/s of %s wz)",
+        rotate_vx_comp_, rotate_vy_comp_, rotate_comp_source_.c_str());
 }
 
 PiAmrController::~PiAmrController()
@@ -191,8 +198,9 @@ void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr 
     // Spin-drift compensation in the REP-103 body frame (+y = left), before
     // lateral_sign_. It scales with the wz actually sent (the wheel motion
     // that causes the drift). With both gains 0 nothing changes.
-    target_vx_ = msg->linear.x + rotate_vx_comp_ * wz_sent;
-    target_vy_ = lateral_sign_ * (msg->linear.y + rotate_vy_comp_ * wz_sent);
+    const double wz_comp = (rotate_comp_source_ == "cmd") ? msg->angular.z : wz_sent;
+    target_vx_ = msg->linear.x + rotate_vx_comp_ * wz_comp;
+    target_vy_ = lateral_sign_ * (msg->linear.y + rotate_vy_comp_ * wz_comp);
 
     // Mecanum inverse kinematics (m/s per wheel), as sent to the STM32:
     // v1: Front Left, v2: Front Right, v3: Rear Left, v4: Rear Right
