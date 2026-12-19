@@ -100,6 +100,13 @@ private:
     rclcpp::Time yaw_rate_last_imu_time_{0, 0, RCL_ROS_TIME};
     bool yaw_rate_have_imu_{false};
     double yaw_rate_wz_sent_{0.0};
+    // Stall guard: output at the ceiling while the body turns at less than
+    // stall_ratio of the request for longer than stall_time_s -> stop the
+    // rotation (wz sent = 0) until the next new rotation request.
+    double yaw_rate_stall_ratio_{0.3};
+    double yaw_rate_stall_time_s_{3.0};
+    double yaw_rate_stall_elapsed_{0.0};
+    bool yaw_rate_stalled_{false};
 
     // Spin-drift compensation (m/s per rad/s of commanded wz), applied in the
     // REP-103 body frame before lateral_sign_. 0 = disabled (default).

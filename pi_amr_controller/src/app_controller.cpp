@@ -52,6 +52,10 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->get_parameter("yaw_rate_max_cmd", yaw_rate_max_cmd_);
     this->get_parameter("yaw_rate_deadband", yaw_rate_deadband_);
     this->get_parameter("yaw_rate_imu_timeout_s", yaw_rate_imu_timeout_s_);
+    this->declare_parameter<double>("yaw_rate_stall_ratio", yaw_rate_stall_ratio_);
+    this->declare_parameter<double>("yaw_rate_stall_time_s", yaw_rate_stall_time_s_);
+    this->get_parameter("yaw_rate_stall_ratio", yaw_rate_stall_ratio_);
+    this->get_parameter("yaw_rate_stall_time_s", yaw_rate_stall_time_s_);
     this->declare_parameter<double>("rotate_vx_comp", rotate_vx_comp_);
     this->declare_parameter<double>("rotate_vy_comp", rotate_vy_comp_);
     this->get_parameter("rotate_vx_comp", rotate_vx_comp_);
@@ -108,6 +112,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         "yaw-rate loop: %s kp=%.3f ki=%.3f max_cmd=%.3f rad/s deadband=%.3f imu_timeout=%.3f s",
         yaw_rate_loop_enable_ ? "ON" : "off", yaw_rate_kp_, yaw_rate_ki_, yaw_rate_max_cmd_,
         yaw_rate_deadband_, yaw_rate_imu_timeout_s_);
+    RCLCPP_INFO(this->get_logger(), "yaw-rate stall guard: ratio=%.2f time=%.1f s",
+        yaw_rate_stall_ratio_, yaw_rate_stall_time_s_);
     RCLCPP_INFO(this->get_logger(),
         "spin-drift compensation: rotate_vx_comp=%.4f rotate_vy_comp=%.4f (m/s per rad/s)",
         rotate_vx_comp_, rotate_vy_comp_);
@@ -175,6 +181,8 @@ void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr 
     if (std::fabs(target_wz_) < yaw_rate_deadband_ ||
         (previous_wz * target_wz_) < 0.0) {
         yaw_rate_integral_ = 0.0;
+        yaw_rate_stall_elapsed_ = 0.0;
+        yaw_rate_stalled_ = false;
     }
 
     const double wz_sent = yawRateLoopOutput();
@@ -199,6 +207,9 @@ void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr 
 
 double PiAmrController::yawRateLoopOutput() const
 {
+    if (yaw_rate_stalled_) {
+        return 0.0;  // latched until the rotation request ends or reverses
+    }
     if (!yaw_rate_loop_enable_ || std::fabs(target_wz_) < yaw_rate_deadband_ || !yaw_rate_have_imu_) {
         return target_wz_;
     }
@@ -243,6 +254,23 @@ void PiAmrController::updateYawRateLoop(double gyro_z_rad_s)
     const double out = yawRateLoopOutput();
     if (std::fabs(unclamped - out) > 1e-9 && (unclamped - out) * error > 0.0) {
         yaw_rate_integral_ = previous_integral;
+    }
+
+    // Stall guard (e.g. robot blocked by an obstacle or held).
+    if (std::fabs(out) >= yaw_rate_max_cmd_ - 1e-6 &&
+        std::fabs(gyro_z_rad_s) < yaw_rate_stall_ratio_ * std::fabs(target_wz_)) {
+        yaw_rate_stall_elapsed_ += dt;
+        if (!yaw_rate_stalled_ && yaw_rate_stall_elapsed_ > yaw_rate_stall_time_s_) {
+            yaw_rate_stalled_ = true;
+            yaw_rate_integral_ = 0.0;
+            RCLCPP_ERROR(this->get_logger(),
+                "yaw-rate loop STALL: wz sent at ceiling %.2f rad/s but gyro %.3f rad/s "
+                "(< %.0f%% of %.3f) for %.1f s -> rotation stopped until a new request",
+                yaw_rate_max_cmd_, gyro_z_rad_s, 100.0 * yaw_rate_stall_ratio_, target_wz_,
+                yaw_rate_stall_elapsed_);
+        }
+    } else {
+        yaw_rate_stall_elapsed_ = 0.0;
     }
 
     std_msgs::msg::Float64MultiArray dbg;
