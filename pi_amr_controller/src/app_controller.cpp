@@ -60,6 +60,9 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->get_parameter("yaw_rate_max_cmd", yaw_rate_max_cmd_);
     this->get_parameter("yaw_rate_deadband", yaw_rate_deadband_);
     this->get_parameter("yaw_rate_imu_timeout_s", yaw_rate_imu_timeout_s_);
+    this->declare_parameter<double>("yaw_rate_reverse_ratio", yaw_rate_reverse_ratio_);
+    this->get_parameter("yaw_rate_reverse_ratio", yaw_rate_reverse_ratio_);
+    yaw_rate_reverse_ratio_ = std::clamp(yaw_rate_reverse_ratio_, 0.0, 1.0);
     this->declare_parameter<double>("yaw_rate_stall_ratio", yaw_rate_stall_ratio_);
     this->declare_parameter<double>("yaw_rate_stall_time_s", yaw_rate_stall_time_s_);
     this->get_parameter("yaw_rate_stall_ratio", yaw_rate_stall_ratio_);
@@ -68,6 +71,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->declare_parameter<double>("rotate_vy_comp", rotate_vy_comp_);
     this->get_parameter("rotate_vx_comp", rotate_vx_comp_);
     this->get_parameter("rotate_vy_comp", rotate_vy_comp_);
+    this->declare_parameter<double>("rotate_vx_comp_abs", rotate_vx_comp_abs_);
+    this->get_parameter("rotate_vx_comp_abs", rotate_vx_comp_abs_);
     this->declare_parameter<std::string>("rotate_comp_source", rotate_comp_source_);
     this->get_parameter("rotate_comp_source", rotate_comp_source_);
     if (rotate_comp_source_ != "sent" && rotate_comp_source_ != "cmd") {
@@ -133,8 +138,10 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     RCLCPP_INFO(this->get_logger(), "yaw-rate stall guard: ratio=%.2f time=%.1f s",
         yaw_rate_stall_ratio_, yaw_rate_stall_time_s_);
     RCLCPP_INFO(this->get_logger(),
-        "spin-drift compensation: rotate_vx_comp=%.4f rotate_vy_comp=%.4f (m/s per rad/s of %s wz)",
-        rotate_vx_comp_, rotate_vy_comp_, rotate_comp_source_.c_str());
+        "spin-drift compensation: rotate_vx_comp=%.4f rotate_vy_comp=%.4f rotate_vx_comp_abs=%.4f "
+        "(m/s per rad/s of %s wz); yaw_rate_reverse_ratio=%.2f",
+        rotate_vx_comp_, rotate_vy_comp_, rotate_vx_comp_abs_, rotate_comp_source_.c_str(),
+        yaw_rate_reverse_ratio_);
 }
 
 PiAmrController::~PiAmrController()
@@ -210,7 +217,7 @@ void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr 
     // lateral_sign_. It scales with the wz actually sent (the wheel motion
     // that causes the drift). With both gains 0 nothing changes.
     const double wz_comp = (rotate_comp_source_ == "cmd") ? msg->angular.z : wz_sent;
-    target_vx_ = msg->linear.x + rotate_vx_comp_ * wz_comp;
+    target_vx_ = msg->linear.x + rotate_vx_comp_ * wz_comp + rotate_vx_comp_abs_ * std::fabs(wz_comp);
     target_vy_ = lateral_sign_ * (msg->linear.y + rotate_vy_comp_ * wz_comp);
 
     // Mecanum inverse kinematics (m/s per wheel), as sent to the STM32:
@@ -239,10 +246,11 @@ double PiAmrController::yawRateLoopOutput() const
     const double error = target_wz_ - yaw_rate_last_gyro_;
     double out = target_wz_ + yaw_rate_kp_ * error + yaw_rate_ki_ * yaw_rate_integral_;
     // Never reverse the requested direction, never exceed the limit.
+    const double reverse = yaw_rate_reverse_ratio_ * std::fabs(target_wz_);
     if (target_wz_ > 0.0) {
-        out = std::clamp(out, 0.0, yaw_rate_max_cmd_);
+        out = std::clamp(out, -reverse, yaw_rate_max_cmd_);
     } else {
-        out = std::clamp(out, -yaw_rate_max_cmd_, 0.0);
+        out = std::clamp(out, -yaw_rate_max_cmd_, reverse);
     }
     return out;
 }

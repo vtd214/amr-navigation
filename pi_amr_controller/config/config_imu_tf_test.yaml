@@ -36,9 +36,11 @@
     yaw_rate_imu_timeout_s: 0.3    # IMU gaps up to 0.24 s seen with UART noise
     yaw_rate_stall_ratio: 0.3
     yaw_rate_stall_time_s: 3.0
+    yaw_rate_reverse_ratio: 0.5    # c90: comp alone turned 0.39 > 0.30 rad/s
     # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
     # frame). 0 = off; to be tuned on the floor (direction not known yet).
     rotate_vx_comp: 0.0
     rotate_vy_comp: -0.26          # c1e, cmd 0.3 -> vy -0.078 m/s (c1d -0.20: 12 cm left)
     # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
     rotate_comp_source: "cmd"
+    rotate_vx_comp_abs: -0.10      # c90 CCW/CW: +18/+15 cm forward, sign-independent

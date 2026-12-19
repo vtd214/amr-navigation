@@ -106,6 +106,10 @@ private:
     double yaw_rate_max_cmd_{1.2};        // |wz_sent| limit, rad/s
     double yaw_rate_deadband_{0.02};      // |wz_cmd| below this: loop off
     double yaw_rate_imu_timeout_s_{0.15};
+    // The loop may send wz opposite to the request, down to
+    // -reverse_ratio x |wz_cmd|. Needed when the spin-drift compensation
+    // itself turns the body faster than requested. 0 = never reverse.
+    double yaw_rate_reverse_ratio_{0.0};
     double yaw_rate_integral_{0.0};
     double yaw_rate_last_gyro_{0.0};
     rclcpp::Time yaw_rate_last_imu_time_{0, 0, RCL_ROS_TIME};
@@ -123,6 +127,8 @@ private:
     // REP-103 body frame before lateral_sign_. 0 = disabled (default).
     double rotate_vx_comp_{0.0};
     double rotate_vy_comp_{0.0};
+    // Sign-independent forward drift: vx += rotate_vx_comp_abs x |wz|.
+    double rotate_vx_comp_abs_{0.0};
     // "sent": scale with the wz sent to the STM32 (after the yaw-rate loop);
     // "cmd": scale with the wz requested on /cmd_vel.
     std::string rotate_comp_source_{"sent"};
