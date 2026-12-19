@@ -1,9 +1,24 @@
 # TEST params (feature/imu-tf-base-link). Names match what app_controller.cpp
-# actually declares (port_name, wheel_radius, base_x, base_y).
+# actually declares. The node is named pi_amr_controller, so "/**" is used to
+# make sure the block applies whatever the node name is.
 # base_x = half wheelbase a, base_y = half track width b (measured 2026-12-18).
-app_controller_node:
+# Chassis uses an O roller layout on purpose (research): wheel odometry cannot
+# observe yaw, so odom yaw / wz carry huge variances and yaw comes from the IMU.
+/**:
   ros__parameters:
     port_name: "/dev/ttyACM0"
     wheel_radius: 0.0485
     base_x: 0.170055
     base_y: 0.167845
+    lateral_sign: -1.0          # command sign kept as before; odom vy now REP-103
+    max_wheel_speed_mps: 2.0
+    max_gyro_z_rad_s: 10.0
+    imu_frame_id: "imu_link"
+    imu_gyro_z_scale: 1.0       # measured ~1.0045 on 2026-12-19, not applied yet
+    imu_gyro_z_variance: 1.0e-4
+    publish_tf: true            # set false when robot_localization publishes odom->base_footprint
+    odom_vx_variance: 1.0e-3
+    odom_vy_variance: 4.0e-3
+    odom_wz_variance: 1.0e3
+    odom_pose_xy_variance: 1.0e-2
+    odom_pose_yaw_variance: 1.0e3

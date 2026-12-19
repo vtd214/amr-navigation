@@ -14,6 +14,35 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->get_parameter("base_x", base_x_);
     this->get_parameter("base_y", base_y_);
 
+    this->declare_parameter<double>("lateral_sign", lateral_sign_);
+    this->declare_parameter<double>("max_wheel_speed_mps", max_wheel_speed_mps_);
+    this->declare_parameter<double>("max_gyro_z_rad_s", max_gyro_z_rad_s_);
+    this->declare_parameter<std::string>("imu_frame_id", imu_frame_id_);
+    this->declare_parameter<double>("imu_gyro_z_scale", imu_gyro_z_scale_);
+    this->declare_parameter<double>("imu_gyro_z_variance", imu_gyro_z_variance_);
+    this->declare_parameter<bool>("publish_tf", publish_tf_);
+    this->declare_parameter<double>("odom_vx_variance", odom_vx_variance_);
+    this->declare_parameter<double>("odom_vy_variance", odom_vy_variance_);
+    this->declare_parameter<double>("odom_wz_variance", odom_wz_variance_);
+    this->declare_parameter<double>("odom_pose_xy_variance", odom_pose_xy_variance_);
+    this->declare_parameter<double>("odom_pose_yaw_variance", odom_pose_yaw_variance_);
+    this->get_parameter("lateral_sign", lateral_sign_);
+    this->get_parameter("max_wheel_speed_mps", max_wheel_speed_mps_);
+    this->get_parameter("max_gyro_z_rad_s", max_gyro_z_rad_s_);
+    this->get_parameter("imu_frame_id", imu_frame_id_);
+    this->get_parameter("imu_gyro_z_scale", imu_gyro_z_scale_);
+    this->get_parameter("imu_gyro_z_variance", imu_gyro_z_variance_);
+    this->get_parameter("publish_tf", publish_tf_);
+    this->get_parameter("odom_vx_variance", odom_vx_variance_);
+    this->get_parameter("odom_vy_variance", odom_vy_variance_);
+    this->get_parameter("odom_wz_variance", odom_wz_variance_);
+    this->get_parameter("odom_pose_xy_variance", odom_pose_xy_variance_);
+    this->get_parameter("odom_pose_yaw_variance", odom_pose_yaw_variance_);
+    if (lateral_sign_ != 1.0 && lateral_sign_ != -1.0) {
+        RCLCPP_WARN(this->get_logger(), "lateral_sign must be +1 or -1; got %.3f, using -1", lateral_sign_);
+        lateral_sign_ = -1.0;
+    }
+
     // 2. Init Hardware
     initSerial();
 
@@ -22,6 +51,7 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
 
     //imu
     imu_feedback_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>("imu/gyro_z_feedback", 10); //moi tao 16/11
+    imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("imu/data", rclcpp::SensorDataQoS());
     
     // Topic phản hồi cho GUI
     wheel_telemetry_pub_ = this->create_publisher<amr_common::msg::WheelTelemetry>("/wheel_telemetry", 10);
@@ -41,7 +71,19 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         std::chrono::milliseconds(20),
         std::bind(&PiAmrController::updateLoop, this));
 
-    RCLCPP_INFO(this->get_logger(), "PiAmrController Node started with unified wheel telemetry!");
+    // Telemetry health, every 10 s
+    stats_timer_ = this->create_wall_timer(
+        std::chrono::seconds(10),
+        [this]() {
+            RCLCPP_INFO(this->get_logger(),
+                "telemetry: wheel ok=%lu rejected=%lu | imu ok=%lu rejected=%lu",
+                static_cast<unsigned long>(wheel_frames_ok_), static_cast<unsigned long>(wheel_frames_rejected_),
+                static_cast<unsigned long>(imu_frames_ok_), static_cast<unsigned long>(imu_frames_rejected_));
+        });
+
+    RCLCPP_INFO(this->get_logger(),
+        "PiAmrController started: base_x=%.6f base_y=%.6f r=%.4f lateral_sign=%+.0f publish_tf=%s imu_frame=%s",
+        base_x_, base_y_, radius_, lateral_sign_, publish_tf_ ? "true" : "false", imu_frame_id_.c_str());
 }
 
 PiAmrController::~PiAmrController()
@@ -100,7 +142,7 @@ void PiAmrController::initSerial()
 void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg)
 {
     target_vx_ = msg->linear.x;
-    target_vy_ = -msg->linear.y;
+    target_vy_ = lateral_sign_ * msg->linear.y;
     target_wz_ = msg->angular.z;
 
     // Mecanum inverse kinematics (m/s per wheel):
@@ -227,10 +269,25 @@ void PiAmrController::processSerialData()
                     int16_t rpm_v4 = (serial_rx_buffer_[9] << 8) | serial_rx_buffer_[10];
 
                     double rpm_to_m_s = (M_PI * radius_) / 300.0;
-                    current_v1_ = static_cast<double>(rpm_v1) * rpm_to_m_s;
-                    current_v2_ = static_cast<double>(rpm_v2) * rpm_to_m_s;
-                    current_v3_ = static_cast<double>(rpm_v3) * rpm_to_m_s;
-                    current_v4_ = static_cast<double>(rpm_v4) * rpm_to_m_s;
+                    const double v1 = static_cast<double>(rpm_v1) * rpm_to_m_s;
+                    const double v2 = static_cast<double>(rpm_v2) * rpm_to_m_s;
+                    const double v3 = static_cast<double>(rpm_v3) * rpm_to_m_s;
+                    const double v4 = static_cast<double>(rpm_v4) * rpm_to_m_s;
+
+                    // The 8-bit XOR checksum lets some misaligned frames through
+                    // (observed +-11 m/s spikes = header bytes inside the payload).
+                    // Drop the whole frame and keep the previous speeds.
+                    if (std::fabs(v1) > max_wheel_speed_mps_ || std::fabs(v2) > max_wheel_speed_mps_ ||
+                        std::fabs(v3) > max_wheel_speed_mps_ || std::fabs(v4) > max_wheel_speed_mps_) {
+                        ++wheel_frames_rejected_;
+                        serial_rx_buffer_.erase(serial_rx_buffer_.begin());
+                        continue;
+                    }
+                    current_v1_ = v1;
+                    current_v2_ = v2;
+                    current_v3_ = v3;
+                    current_v4_ = v4;
+                    ++wheel_frames_ok_;
 
                     serial_rx_buffer_.erase(serial_rx_buffer_.begin(), serial_rx_buffer_.begin() + 12);
                     continue;
@@ -277,7 +334,8 @@ void PiAmrController::updateLoop()
 
     // 2. Mecanum forward kinematics
     double current_vx = (current_v1_ + current_v2_ + current_v3_ + current_v4_) / 4.0;
-    double current_vy = (-current_v1_ + current_v2_ + current_v3_ - current_v4_) / 4.0;
+    // STM32 kinematics frame -> REP-103 (+y left) via lateral_sign_
+    double current_vy = lateral_sign_ * (-current_v1_ + current_v2_ + current_v3_ - current_v4_) / 4.0;
     double current_wz = (-current_v1_ + current_v2_ - current_v3_ + current_v4_) / (4.0 * (base_x_ + base_y_));
 
     // 3. Publish unified WheelTelemetry to /wheel_telemetry
@@ -322,7 +380,9 @@ void PiAmrController::updateLoop()
     t.transform.rotation.y = q.y();
     t.transform.rotation.z = q.z();
     t.transform.rotation.w = q.w();
-    tf_broadcaster_->sendTransform(t);
+    if (publish_tf_) {
+        tf_broadcaster_->sendTransform(t);
+    }
 
     nav_msgs::msg::Odometry odom;
     odom.header.stamp = current_time;
@@ -338,6 +398,21 @@ void PiAmrController::updateLoop()
     odom.twist.twist.linear.x = current_vx;
     odom.twist.twist.linear.y = current_vy;
     odom.twist.twist.angular.z = current_wz;
+
+    // Covariances (row-major 6x6: x y z roll pitch yaw). Wheel yaw is not
+    // observable for this O-layout chassis, so yaw / wz get huge variances.
+    odom.pose.covariance[0]  = odom_pose_xy_variance_;
+    odom.pose.covariance[7]  = odom_pose_xy_variance_;
+    odom.pose.covariance[14] = 1.0e6;
+    odom.pose.covariance[21] = 1.0e6;
+    odom.pose.covariance[28] = 1.0e6;
+    odom.pose.covariance[35] = odom_pose_yaw_variance_;
+    odom.twist.covariance[0]  = odom_vx_variance_;
+    odom.twist.covariance[7]  = odom_vy_variance_;
+    odom.twist.covariance[14] = 1.0e6;
+    odom.twist.covariance[21] = 1.0e6;
+    odom.twist.covariance[28] = 1.0e6;
+    odom.twist.covariance[35] = odom_wz_variance_;
 
     odom_pub_->publish(odom);
 }

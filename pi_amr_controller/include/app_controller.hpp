@@ -18,6 +18,7 @@
 #include <geometry_msgs/msg/transform_stamped.hpp>
 
 #include <nav_msgs/msg/odometry.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 
 #include <tf2_ros/transform_broadcaster.h>
 #include <tf2/LinearMath/Quaternion.h>
@@ -59,6 +60,30 @@ private:
     double base_x_{0.2};
     double base_y_{0.2};
 
+    // Lateral sign between REP-103 linear.y and the STM32 kinematics.
+    // -1.0 keeps the historic command negation; the same sign is applied to
+    // the odometry vy so that odom reports REP-103 (+y = left).
+    double lateral_sign_{-1.0};
+
+    // Telemetry plausibility (reject frames that slipped past the XOR checksum)
+    double max_wheel_speed_mps_{2.0};
+    double max_gyro_z_rad_s_{10.0};
+    uint64_t wheel_frames_ok_{0}, wheel_frames_rejected_{0};
+    uint64_t imu_frames_ok_{0}, imu_frames_rejected_{0};
+
+    // IMU output
+    std::string imu_frame_id_{"imu_link"};
+    double imu_gyro_z_scale_{1.0};
+    double imu_gyro_z_variance_{1.0e-4};
+
+    // Odometry covariances and TF
+    bool publish_tf_{true};
+    double odom_vx_variance_{1.0e-3};
+    double odom_vy_variance_{4.0e-3};
+    double odom_wz_variance_{1.0e3};
+    double odom_pose_xy_variance_{1.0e-2};
+    double odom_pose_yaw_variance_{1.0e3};
+
     // Speeds & Pose
     double target_vx_{0.0}, target_vy_{0.0}, target_wz_{0.0};
     double target_v_[4]{0.0, 0.0, 0.0, 0.0};
@@ -73,6 +98,8 @@ private:
     
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
     rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr imu_feedback_pub_; //moi them 16/11
+    rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
+    rclcpp::TimerBase::SharedPtr stats_timer_;
     rclcpp::Publisher<amr_common::msg::WheelTelemetry>::SharedPtr wheel_telemetry_pub_; // Unified topic
     // rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr get_pid_pub_;
 

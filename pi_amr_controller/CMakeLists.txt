@@ -17,6 +17,7 @@ find_package(amr_common REQUIRED)
 # further dependencies manually.
 # find_package(<dependency> REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 add_executable(pi_amr_controller src/app_controller.cpp)
 
@@ -41,6 +42,7 @@ ament_target_dependencies(pi_amr_controller
   tf2_ros
   amr_common
   std_msgs
+  sensor_msgs
 )
 
 if(BUILD_TESTING)
