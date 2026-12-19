@@ -7,7 +7,7 @@
 /**:
   ros__parameters:
     port_name: "/dev/ttyACM0"
-    uart_checksum: "xor"        # "crc16" needs firmware feature/uart-crc16
+    uart_checksum: "crc16"      # firmware feature/uart-crc16 (d8f7a4f) flashed 2026-12-19
     wheel_radius: 0.0485
     base_x: 0.170055
     base_y: 0.167845
