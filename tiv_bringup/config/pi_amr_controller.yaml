@@ -1,0 +1,46 @@
+# pi_amr_controller params for tiv_bringup (from config_imu_tf_test.yaml). Names match what app_controller.cpp
+# actually declares. The node is named pi_amr_controller, so "/**" is used to
+# make sure the block applies whatever the node name is.
+# base_x = half wheelbase a, base_y = half track width b (measured 2026-12-18).
+# Chassis uses an O roller layout on purpose (research): wheel odometry cannot
+# observe yaw, so odom yaw / wz carry huge variances and yaw comes from the IMU.
+/**:
+  ros__parameters:
+    port_name: "/dev/ttyACM0"
+    uart_checksum: "crc16"      # firmware feature/uart-crc16 (d8f7a4f) flashed 2026-12-19
+    wheel_radius: 0.0485
+    base_x: 0.170055
+    base_y: 0.167845
+    lateral_sign: -1.0          # command sign kept as before; odom vy now REP-103
+    max_wheel_speed_mps: 2.0
+    max_gyro_z_rad_s: 10.0
+    imu_frame_id: "imu_link"
+    imu_gyro_z_scale: 1.0       # measured ~1.0045 on 2026-12-19, not applied yet
+    imu_gyro_z_variance: 1.0e-4
+    publish_tf: false           # robot_localization EKF publishes odom->base_footprint
+    odom_vx_variance: 1.0e-3
+    odom_vy_variance: 4.0e-3
+    odom_wz_variance: 1.0e3
+    odom_pose_xy_variance: 1.0e-2
+    odom_pose_yaw_variance: 1.0e3
+    # Yaw-rate loop on the IMU gyro z (feature/imu-yaw-rate-loop).
+    # Floor tests 2026-12-19 with wheel PI: body turned 0.25-0.37 of the
+    # commanded rate (roller slip). ki 4 / kp 1 give a loop crossover of
+    # ~1-1.5 rad/s for that plant gain; max_cmd 1.2 rad/s keeps every wheel
+    # below 0.41 m/s (k = base_x + base_y = 0.338 m), inside the tested range.
+    yaw_rate_loop_enable: true
+    yaw_rate_kp: 1.0
+    yaw_rate_ki: 4.0
+    yaw_rate_max_cmd: 0.7          # body rate saturates ~0.25 rad/s; higher only adds slip
+    yaw_rate_deadband: 0.02
+    yaw_rate_imu_timeout_s: 0.3    # IMU gaps up to 0.24 s seen with UART noise
+    yaw_rate_stall_ratio: 0.3
+    yaw_rate_stall_time_s: 3.0
+    yaw_rate_reverse_ratio: 0.5    # c90: comp alone turned 0.39 > 0.30 rad/s
+    # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
+    # frame). 0 = off; to be tuned on the floor (direction not known yet).
+    rotate_vx_comp: 0.0
+    rotate_vy_comp: -0.26          # -0.20 (2026-12-20) CCW (+22;10): loop added wz 0.28 -> more spin drift
+    # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
+    rotate_comp_source: "cmd"
+    rotate_vx_comp_abs: -0.08      # frozen 2026-12-20: CCW x 0:+18 -0.07:+12 -0.088:+15(y-8) -0.10:-6.5; run-to-run scatter ~10 cm > tuning effect
