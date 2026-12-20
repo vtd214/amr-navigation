@@ -6,6 +6,9 @@
 #  - odom from the robot_localization EKF (/odometry/filtered)
 #  - rectangular footprint 0.572 x 0.400 m (CAD overall size, centred on base_footprint), inflation 0.45 m
 #  - use_sim_time false
+# 2026-12-20 21:27 box test: robot hesitated, then touched the box (arcing makes the O layout drift
+#   sideways) and backed up blind. -> no BackUp recovery, shim threshold 0.2, wider/softer inflation,
+#   BaseObstacle 0.1, PathAlign/PathDist 24.
 amcl:
   ros__parameters: {use_sim_time: false, alpha1: 0.2, alpha2: 0.2, alpha3: 0.2, alpha4: 0.2, alpha5: 0.2, base_frame_id: base_footprint,
     beam_skip_distance: 0.5, beam_skip_error_threshold: 0.9, beam_skip_threshold: 0.3, do_beamskip: false, global_frame_id: map,
@@ -36,6 +39,7 @@ bt_navigator:
       nav2_planner_selector_bt_node, nav2_controller_selector_bt_node, nav2_goal_checker_selector_bt_node, nav2_controller_cancel_bt_node,
       nav2_path_longer_on_approach_bt_node, nav2_wait_cancel_bt_node, nav2_spin_cancel_bt_node, nav2_back_up_cancel_bt_node,
       nav2_assisted_teleop_cancel_bt_node, nav2_drive_on_heading_cancel_bt_node, nav2_is_battery_charging_condition_bt_node]
+    default_nav_to_pose_bt_xml: /home/tiv/tiv_nav_ws/install/tiv_navigation2/share/tiv_navigation2/behavior_trees/tiv_navigate_to_pose.xml
 bt_navigator_navigate_through_poses_rclcpp_node:
   ros__parameters: {use_sim_time: false}
 bt_navigator_navigate_to_pose_rclcpp_node:
@@ -82,18 +86,18 @@ controller_server:
       short_circuit_trajectory_evaluation: true
       stateful: true
       critics: [RotateToGoal, Oscillation, BaseObstacle, GoalAlign, PathAlign, PathDist, GoalDist]
-      BaseObstacle.scale: 0.02
-      PathAlign.scale: 32.0
+      BaseObstacle.scale: 0.1
+      PathAlign.scale: 24.0
       PathAlign.forward_point_distance: 0.1
       GoalAlign.scale: 24.0
       GoalAlign.forward_point_distance: 0.1
-      PathDist.scale: 32.0
+      PathDist.scale: 24.0
       GoalDist.scale: 24.0
       RotateToGoal.scale: 32.0
       RotateToGoal.slowing_factor: 5.0
       RotateToGoal.lookahead_time: -1.0
       primary_controller: dwb_core::DWBLocalPlanner
-      angular_dist_threshold: 0.35
+      angular_dist_threshold: 0.2
       forward_sampling_distance: 0.5
       rotate_to_heading_angular_vel: 0.3
       max_angular_accel: 1.5
@@ -112,7 +116,7 @@ local_costmap:
       height: 3
       resolution: 0.05
       plugins: [voxel_layer, inflation_layer]
-      inflation_layer: {plugin: 'nav2_costmap_2d::InflationLayer', cost_scaling_factor: 3.0, inflation_radius: 0.45}
+      inflation_layer: {plugin: 'nav2_costmap_2d::InflationLayer', cost_scaling_factor: 2.0, inflation_radius: 0.55}
       voxel_layer:
         plugin: nav2_costmap_2d::VoxelLayer
         enabled: true
@@ -146,7 +150,7 @@ global_costmap:
         scan: {topic: /scan, max_obstacle_height: 2.0, clearing: true, marking: true, data_type: LaserScan, raytrace_max_range: 6.0,
           raytrace_min_range: 0.0, obstacle_max_range: 5.0, obstacle_min_range: 0.0}
       static_layer: {plugin: 'nav2_costmap_2d::StaticLayer', map_subscribe_transient_local: true}
-      inflation_layer: {plugin: 'nav2_costmap_2d::InflationLayer', cost_scaling_factor: 3.0, inflation_radius: 0.45}
+      inflation_layer: {plugin: 'nav2_costmap_2d::InflationLayer', cost_scaling_factor: 2.0, inflation_radius: 0.55}
       always_send_full_costmap: true
       footprint: '[[0.286, 0.20], [0.286, -0.20], [-0.286, -0.20], [-0.286, 0.20]]'
 map_server:
