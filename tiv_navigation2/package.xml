@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>tiv_navigation2</name>
+  <version>0.1.0</version>
+  <description>Navigation2 for the TIV O-layout mecanum AMR (counterpart of turtlebot3_navigation2). Runs on the remote PC.</description>
+  <maintainer email="154497872+vtd214@users.noreply.github.com">Vo Tuan Dat</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
