@@ -43,4 +43,5 @@
     rotate_vy_comp: -0.26          # -0.20 (2026-12-20) CCW (+22;10): loop added wz 0.28 -> more spin drift
     # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
     rotate_comp_source: "cmd"
+    rotate_comp_linear_deadband: 10.0  # 2026-12-20 arc vx0.1 wz0.2 8 s: comp only on pure spin -> tape (-30;136) cm vs EKF (56;51); comp always on -> tape (23;43) vs EKF (33;48)
     rotate_vx_comp_abs: -0.08      # frozen 2026-12-20: CCW x 0:+18 -0.07:+12 -0.088:+15(y-8) -0.10:-6.5; run-to-run scatter ~10 cm > tuning effect
