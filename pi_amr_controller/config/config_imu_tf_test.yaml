@@ -43,4 +43,4 @@
     rotate_vy_comp: -0.26          # -0.20 (2026-12-20) CCW (+22;10): loop added wz 0.28 -> more spin drift
     # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
     rotate_comp_source: "cmd"
-    rotate_vx_comp_abs: -0.07      # -0.10: CCW x -6.5, CW x -9 (behind) vs +18/+15 without -> zero ~ -0.07
+    rotate_vx_comp_abs: -0.088     # -0.07 (2026-12-20 GND fixed): CCW (+12;0), CW (+10;+6.5); -0.10: CCW -6.5, CW -9 -> zero ~ -0.086..-0.090
