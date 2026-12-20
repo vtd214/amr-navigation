@@ -40,7 +40,7 @@
     # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
     # frame). 0 = off; to be tuned on the floor (direction not known yet).
     rotate_vx_comp: 0.0
-    rotate_vy_comp: -0.20          # B 90deg: CCW (+6.5;0), CW (+9;+12 left) -> lateral overcomp both ways
+    rotate_vy_comp: -0.26          # -0.20 (2026-12-20) CCW (+22;10): loop added wz 0.28 -> more spin drift
     # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
     rotate_comp_source: "cmd"
     rotate_vx_comp_abs: -0.10      # c90 CCW/CW: +18/+15 cm forward, sign-independent
