@@ -1,3 +1,4 @@
+#include <cmath>
 #include "app_controller.hpp"
 
 #include <algorithm>
@@ -73,6 +74,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->get_parameter("rotate_vy_comp", rotate_vy_comp_);
     this->declare_parameter<double>("rotate_vx_comp_abs", rotate_vx_comp_abs_);
     this->get_parameter("rotate_vx_comp_abs", rotate_vx_comp_abs_);
+    this->declare_parameter<double>("rotate_comp_linear_deadband", rotate_comp_linear_deadband_);
+    this->get_parameter("rotate_comp_linear_deadband", rotate_comp_linear_deadband_);
     this->declare_parameter<std::string>("rotate_comp_source", rotate_comp_source_);
     this->get_parameter("rotate_comp_source", rotate_comp_source_);
     if (rotate_comp_source_ != "sent" && rotate_comp_source_ != "cmd") {
@@ -139,8 +142,9 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         yaw_rate_stall_ratio_, yaw_rate_stall_time_s_);
     RCLCPP_INFO(this->get_logger(),
         "spin-drift compensation: rotate_vx_comp=%.4f rotate_vy_comp=%.4f rotate_vx_comp_abs=%.4f "
-        "(m/s per rad/s of %s wz); yaw_rate_reverse_ratio=%.2f",
+        "(m/s per rad/s of %s wz, only if |v_lin|<=%.3f); yaw_rate_reverse_ratio=%.2f",
         rotate_vx_comp_, rotate_vy_comp_, rotate_vx_comp_abs_, rotate_comp_source_.c_str(),
+        rotate_comp_linear_deadband_,
         yaw_rate_reverse_ratio_);
 }
 
@@ -216,7 +220,11 @@ void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr 
     // Spin-drift compensation in the REP-103 body frame (+y = left), before
     // lateral_sign_. It scales with the wz actually sent (the wheel motion
     // that causes the drift). With both gains 0 nothing changes.
-    const double wz_comp = (rotate_comp_source_ == "cmd") ? msg->angular.z : wz_sent;
+    // Only for an in-place spin: with a translation command the drift model does
+    // not hold and the added vx/vy pushed the robot 2-3x too far (2026-12-20).
+    const bool pure_spin = std::hypot(msg->linear.x, msg->linear.y) <= rotate_comp_linear_deadband_;
+    const double wz_comp = !pure_spin ? 0.0
+        : (rotate_comp_source_ == "cmd") ? msg->angular.z : wz_sent;
     target_vx_ = msg->linear.x + rotate_vx_comp_ * wz_comp + rotate_vx_comp_abs_ * std::fabs(wz_comp);
     target_vy_ = lateral_sign_ * (msg->linear.y + rotate_vy_comp_ * wz_comp);
 

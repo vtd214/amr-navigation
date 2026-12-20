@@ -129,6 +129,8 @@ private:
     double rotate_vy_comp_{0.0};
     // Sign-independent forward drift: vx += rotate_vx_comp_abs x |wz|.
     double rotate_vx_comp_abs_{0.0};
+    // Spin-drift compensation applies only while |(vx, vy)| cmd <= this (m/s).
+    double rotate_comp_linear_deadband_{0.01};
     // "sent": scale with the wz sent to the STM32 (after the yaw-rate loop);
     // "cmd": scale with the wz requested on /cmd_vel.
     std::string rotate_comp_source_{"sent"};
