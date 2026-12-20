@@ -2,7 +2,7 @@
 # Generated from /opt/ros/humble/share/nav2_bringup/params/nav2_params.yaml with:
 #  - AMCL OmniMotionModel, base_footprint, SICK TiM5xx range 0.15-8 m
 #  - RotationShimController: turn in place to face the path (> 20 deg off) before driving,
-#    then DWB: |vx| <= 0.15, |vy| <= 0.05 m/s (small sideways corrections), |wz| <= 0.3 rad/s
+#    then DWB: |vx| <= 0.15, vy = 0 (a vy command turns the O-layout robot ~66 deg per 1 m, 2026-12-20), |wz| <= 0.3 rad/s
 #  - odom from the robot_localization EKF (/odometry/filtered)
 #  - rectangular footprint 0.572 x 0.400 m (CAD overall size, centred on base_footprint), inflation 0.45 m
 #  - use_sim_time false
@@ -57,9 +57,9 @@ controller_server:
       plugin: nav2_rotation_shim_controller::RotationShimController
       debug_trajectory_details: true
       min_vel_x: -0.15
-      min_vel_y: -0.05
+      min_vel_y: 0.0
       max_vel_x: 0.15
-      max_vel_y: 0.05
+      max_vel_y: 0.0
       max_vel_theta: 0.3
       min_speed_xy: 0.0
       max_speed_xy: 0.15
@@ -71,7 +71,7 @@ controller_server:
       decel_lim_y: -1.0
       decel_lim_theta: -1.5
       vx_samples: 15
-      vy_samples: 15
+      vy_samples: 1
       vtheta_samples: 15
       sim_time: 1.7
       linear_granularity: 0.05
@@ -199,10 +199,10 @@ velocity_smoother:
     smoothing_frequency: 20.0
     scale_velocities: false
     feedback: OPEN_LOOP
-    max_velocity: [0.15, 0.15, 0.3]
-    min_velocity: [-0.15, -0.15, -0.3]
-    max_accel: [1.0, 1.0, 1.5]
-    max_decel: [-1.0, -1.0, -1.5]
+    max_velocity: [0.15, 0.0, 0.3]
+    min_velocity: [-0.15, 0.0, -0.3]
+    max_accel: [1.0, 0.0, 1.5]
+    max_decel: [-1.0, 0.0, -1.5]
     odom_topic: /odometry/filtered
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]
