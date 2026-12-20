@@ -9,6 +9,8 @@
 # 2026-12-20 21:27 box test: robot hesitated, then touched the box (arcing makes the O layout drift
 #   sideways) and backed up blind. -> no BackUp recovery, shim threshold 0.2, wider/softer inflation,
 #   BaseObstacle 0.1, PathAlign/PathDist 24.
+# 21:40 retest: tail nearly hit the box while turning, front hit a table leg -> footprint_padding 0.04,
+#   BT keeps the local costmap (no ClearLocalCostmap).
 amcl:
   ros__parameters: {use_sim_time: false, alpha1: 0.2, alpha2: 0.2, alpha3: 0.2, alpha4: 0.2, alpha5: 0.2, base_frame_id: base_footprint,
     beam_skip_distance: 0.5, beam_skip_error_threshold: 0.9, beam_skip_threshold: 0.3, do_beamskip: false, global_frame_id: map,
@@ -132,6 +134,7 @@ local_costmap:
       static_layer: {plugin: 'nav2_costmap_2d::StaticLayer', map_subscribe_transient_local: true}
       always_send_full_costmap: true
       footprint: '[[0.286, 0.20], [0.286, -0.20], [-0.286, -0.20], [-0.286, 0.20]]'
+      footprint_padding: 0.04
 global_costmap:
   global_costmap:
     ros__parameters:
@@ -153,6 +156,7 @@ global_costmap:
       inflation_layer: {plugin: 'nav2_costmap_2d::InflationLayer', cost_scaling_factor: 2.0, inflation_radius: 0.55}
       always_send_full_costmap: true
       footprint: '[[0.286, 0.20], [0.286, -0.20], [-0.286, -0.20], [-0.286, 0.20]]'
+      footprint_padding: 0.04
 map_server:
   ros__parameters: {use_sim_time: false, yaml_filename: ''}
 map_saver:
