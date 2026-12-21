@@ -88,6 +88,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->declare_parameter<double>("heading_hold_max_rate", heading_hold_max_rate_);
     this->declare_parameter<double>("heading_hold_linear_min", heading_hold_linear_min_);
     this->declare_parameter<double>("vy_yaw_ff", vy_yaw_ff_);
+    this->declare_parameter<double>("vy_gain", vy_gain_);
+    this->declare_parameter<double>("vx_per_vy", vx_per_vy_);
     this->declare_parameter<double>("cmd_vel_timeout_s", cmd_vel_timeout_s_);
     this->declare_parameter<double>("firmware_wheel_radius", firmware_wheel_radius_);
     this->get_parameter("heading_hold_enable", heading_hold_enable_);
@@ -95,6 +97,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->get_parameter("heading_hold_max_rate", heading_hold_max_rate_);
     this->get_parameter("heading_hold_linear_min", heading_hold_linear_min_);
     this->get_parameter("vy_yaw_ff", vy_yaw_ff_);
+    this->get_parameter("vy_gain", vy_gain_);
+    this->get_parameter("vx_per_vy", vx_per_vy_);
     this->get_parameter("cmd_vel_timeout_s", cmd_vel_timeout_s_);
     this->get_parameter("firmware_wheel_radius", firmware_wheel_radius_);
     if (lateral_sign_ != 1.0 && lateral_sign_ != -1.0) {
@@ -161,10 +165,10 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         rotate_comp_linear_deadband_,
         yaw_rate_reverse_ratio_);
     RCLCPP_INFO(this->get_logger(),
-        "heading hold: %s kp=%.2f max_rate=%.2f linear_min=%.3f | vy_yaw_ff=%.3f | cmd_vel_timeout=%.2f s | "
+        "heading hold: %s kp=%.2f max_rate=%.2f linear_min=%.3f | vy_yaw_ff=%.3f vy_gain=%.3f vx_per_vy=%.3f | cmd_vel_timeout=%.2f s | "
         "firmware_wheel_radius=%.4f (cmd scale %.4f)",
         heading_hold_enable_ ? "on" : "off", heading_hold_kp_, heading_hold_max_rate_, heading_hold_linear_min_,
-        vy_yaw_ff_, cmd_vel_timeout_s_, firmware_wheel_radius_,
+        vy_yaw_ff_, vy_gain_, vx_per_vy_, cmd_vel_timeout_s_, firmware_wheel_radius_,
         firmware_wheel_radius_ > 0.0 ? firmware_wheel_radius_ / radius_ : 1.0);
 }
 
@@ -269,9 +273,10 @@ void PiAmrController::applyCommand()
         }
     }
 
+    const double vy_drive = vy_gain_ * cmd_vy_;
     double wz_sent = yawRateLoopOutput();
     if (vy_yaw_ff_ != 0.0) {
-        wz_sent = std::clamp(wz_sent + vy_yaw_ff_ * cmd_vy_, -yaw_rate_max_cmd_, yaw_rate_max_cmd_);
+        wz_sent = std::clamp(wz_sent + vy_yaw_ff_ * vy_drive, -yaw_rate_max_cmd_, yaw_rate_max_cmd_);
     }
     yaw_rate_wz_sent_ = wz_sent;
 
@@ -280,8 +285,9 @@ void PiAmrController::applyCommand()
     const bool pure_spin = v_lin <= rotate_comp_linear_deadband_;
     const double wz_comp = !pure_spin ? 0.0
         : (rotate_comp_source_ == "cmd") ? cmd_wz_ : wz_sent;
-    target_vx_ = cmd_vx_ + rotate_vx_comp_ * wz_comp + rotate_vx_comp_abs_ * std::fabs(wz_comp);
-    target_vy_ = lateral_sign_ * (cmd_vy_ + rotate_vy_comp_ * wz_comp);
+    target_vx_ = cmd_vx_ + vx_per_vy_ * vy_drive +
+        rotate_vx_comp_ * wz_comp + rotate_vx_comp_abs_ * std::fabs(wz_comp);
+    target_vy_ = lateral_sign_ * (vy_drive + rotate_vy_comp_ * wz_comp);
 
     // Mecanum inverse kinematics (m/s per wheel), as the STM32 computes it:
     // v1: Front Left, v2: Front Right, v3: Rear Left, v4: Rear Right

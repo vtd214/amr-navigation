@@ -148,8 +148,14 @@ private:
     double imu_yaw_{0.0};                    // integrated gyro z, rad
     double heading_ref_{0.0};
     // Feed-forward against the yaw that a lateral command causes:
-    // wz sent += vy_yaw_ff x vy cmd (rad/s per m/s, REP-103).
+    // wz sent += vy_yaw_ff x vy drive (rad/s per m/s, REP-103).
     double vy_yaw_ff_{0.0};
+    // Strafe compensation: the lateral command actually driven is
+    // vy_gain x vy cmd (the O layout only converts part of it into motion),
+    // and vx_per_vy x that drive is added to vx against the along-track
+    // drift it causes. 1.0 / 0.0 = off.
+    double vy_gain_{1.0};
+    double vx_per_vy_{0.0};
     // Re-apply the last /cmd_vel at the 50 Hz loop while it is younger than
     // this (s), so the yaw loop keeps correcting between sparse teleop
     // messages; when it expires a zero command is sent once. 0 = off (send
