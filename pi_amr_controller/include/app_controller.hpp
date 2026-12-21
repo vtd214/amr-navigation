@@ -155,7 +155,20 @@ private:
     // and vx_per_vy x that drive is added to vx against the along-track
     // drift it causes. 1.0 / 0.0 = off.
     double vy_gain_{1.0};
+    // vy_yaw_ff x vy drive for the current command (rad/s); inside the hold
+    // it is part of the loop output so the clamp and anti-windup see it.
+    double yaw_ff_{0.0};
     double vx_per_vy_{0.0};
+    // Wheel-speed ceiling for commands (m/s, 0 = off). Above it the linear
+    // part is scaled down (direction kept) so the yaw correction still fits;
+    // the motors top out near 0.45-0.5 m/s under load.
+    double cmd_wheel_speed_max_{0.0};
+    // Rate-loop gains used while the heading hold is on (< 0 = yaw_rate_kp /
+    // yaw_rate_ki). The spin gains made the hold ring at 0.7-1.2 s.
+    double heading_hold_rate_kp_{-1.0};
+    double heading_hold_rate_ki_{-1.0};
+    double rateKp() const { return (heading_hold_active_ && heading_hold_rate_kp_ >= 0.0) ? heading_hold_rate_kp_ : yaw_rate_kp_; }
+    double rateKi() const { return (heading_hold_active_ && heading_hold_rate_ki_ >= 0.0) ? heading_hold_rate_ki_ : yaw_rate_ki_; }
     // Re-apply the last /cmd_vel at the 50 Hz loop while it is younger than
     // this (s), so the yaw loop keeps correcting between sparse teleop
     // messages; when it expires a zero command is sent once. 0 = off (send

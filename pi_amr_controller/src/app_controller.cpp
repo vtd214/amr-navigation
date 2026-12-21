@@ -90,6 +90,9 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->declare_parameter<double>("vy_yaw_ff", vy_yaw_ff_);
     this->declare_parameter<double>("vy_gain", vy_gain_);
     this->declare_parameter<double>("vx_per_vy", vx_per_vy_);
+    this->declare_parameter<double>("cmd_wheel_speed_max", cmd_wheel_speed_max_);
+    this->declare_parameter<double>("heading_hold_rate_kp", heading_hold_rate_kp_);
+    this->declare_parameter<double>("heading_hold_rate_ki", heading_hold_rate_ki_);
     this->declare_parameter<double>("cmd_vel_timeout_s", cmd_vel_timeout_s_);
     this->declare_parameter<double>("firmware_wheel_radius", firmware_wheel_radius_);
     this->get_parameter("heading_hold_enable", heading_hold_enable_);
@@ -99,6 +102,9 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->get_parameter("vy_yaw_ff", vy_yaw_ff_);
     this->get_parameter("vy_gain", vy_gain_);
     this->get_parameter("vx_per_vy", vx_per_vy_);
+    this->get_parameter("cmd_wheel_speed_max", cmd_wheel_speed_max_);
+    this->get_parameter("heading_hold_rate_kp", heading_hold_rate_kp_);
+    this->get_parameter("heading_hold_rate_ki", heading_hold_rate_ki_);
     this->get_parameter("cmd_vel_timeout_s", cmd_vel_timeout_s_);
     this->get_parameter("firmware_wheel_radius", firmware_wheel_radius_);
     if (lateral_sign_ != 1.0 && lateral_sign_ != -1.0) {
@@ -165,10 +171,10 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         rotate_comp_linear_deadband_,
         yaw_rate_reverse_ratio_);
     RCLCPP_INFO(this->get_logger(),
-        "heading hold: %s kp=%.2f max_rate=%.2f linear_min=%.3f | vy_yaw_ff=%.3f vy_gain=%.3f vx_per_vy=%.3f | cmd_vel_timeout=%.2f s | "
+        "heading hold: %s kp=%.2f max_rate=%.2f linear_min=%.3f | vy_yaw_ff=%.3f vy_gain=%.3f vx_per_vy=%.3f wheel_max=%.2f hold_rate_kp=%.2f ki=%.2f | cmd_vel_timeout=%.2f s | "
         "firmware_wheel_radius=%.4f (cmd scale %.4f)",
         heading_hold_enable_ ? "on" : "off", heading_hold_kp_, heading_hold_max_rate_, heading_hold_linear_min_,
-        vy_yaw_ff_, vy_gain_, vx_per_vy_, cmd_vel_timeout_s_, firmware_wheel_radius_,
+        vy_yaw_ff_, vy_gain_, vx_per_vy_, cmd_wheel_speed_max_, heading_hold_rate_kp_, heading_hold_rate_ki_, cmd_vel_timeout_s_, firmware_wheel_radius_,
         firmware_wheel_radius_ > 0.0 ? firmware_wheel_radius_ / radius_ : 1.0);
 }
 
@@ -274,8 +280,9 @@ void PiAmrController::applyCommand()
     }
 
     const double vy_drive = vy_gain_ * cmd_vy_;
+    yaw_ff_ = vy_yaw_ff_ * vy_drive;
     double wz_sent = yawRateLoopOutput();
-    if (vy_yaw_ff_ != 0.0) {
+    if (!heading_hold_active_ && vy_yaw_ff_ != 0.0) {
         wz_sent = std::clamp(wz_sent + vy_yaw_ff_ * vy_drive, -yaw_rate_max_cmd_, yaw_rate_max_cmd_);
     }
     yaw_rate_wz_sent_ = wz_sent;
@@ -289,9 +296,37 @@ void PiAmrController::applyCommand()
         rotate_vx_comp_ * wz_comp + rotate_vx_comp_abs_ * std::fabs(wz_comp);
     target_vy_ = lateral_sign_ * (vy_drive + rotate_vy_comp_ * wz_comp);
 
+    double k = (base_x_ + base_y_);
+
+    // Wheel-speed ceiling: a saturated wheel can not follow, the front/rear
+    // split that turns the O layout is lost and the robot spins (teleop at
+    // vy 0.5: targets 0.65/-0.82, wheels 0.47/-0.50, +0.5..0.76 rad/s).
+    // Scale the linear part so every wheel stays under the ceiling.
+    if (cmd_wheel_speed_max_ > 0.0) {
+        const double lin[4] = {target_vx_ - target_vy_, target_vx_ + target_vy_,
+                               target_vx_ + target_vy_, target_vx_ - target_vy_};
+        const double rot[4] = {-k * wz_sent, k * wz_sent, -k * wz_sent, k * wz_sent};
+        double s = 1.0;
+        for (int i = 0; i < 4; ++i) {
+            if (std::fabs(lin[i] + rot[i]) > cmd_wheel_speed_max_ && std::fabs(lin[i]) > 1e-9) {
+                const double room = std::max(0.0, cmd_wheel_speed_max_ - std::fabs(rot[i]));
+                s = std::min(s, room / std::fabs(lin[i]));
+            }
+        }
+        target_vx_ *= s;
+        target_vy_ *= s;
+        double w = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            w = std::max(w, std::fabs(s * lin[i] + rot[i]));
+        }
+        if (w > cmd_wheel_speed_max_) {
+            wz_sent *= cmd_wheel_speed_max_ / w;  // rotation alone is over the ceiling
+            yaw_rate_wz_sent_ = wz_sent;
+        }
+    }
+
     // Mecanum inverse kinematics (m/s per wheel), as the STM32 computes it:
     // v1: Front Left, v2: Front Right, v3: Rear Left, v4: Rear Right
-    double k = (base_x_ + base_y_);
     target_v_[0] = target_vx_ - target_vy_ - k * wz_sent;
     target_v_[1] = target_vx_ + target_vy_ + k * wz_sent;
     target_v_[2] = target_vx_ + target_vy_ - k * wz_sent;
@@ -314,10 +349,13 @@ double PiAmrController::yawRateLoopOutput() const
         return target_wz_;  // stale IMU: open loop, never guess
     }
     const double error = target_wz_ - yaw_rate_last_gyro_;
-    double out = target_wz_ + yaw_rate_kp_ * error + yaw_rate_ki_ * yaw_rate_integral_;
+    double out = target_wz_ + rateKp() * error + rateKi() * yaw_rate_integral_;
     // Never reverse the requested direction, never exceed the limit.
     if (heading_hold_active_) {
-        return std::clamp(out, -yaw_rate_max_cmd_, yaw_rate_max_cmd_);
+        // Feed-forward inside the clamp: clamping the loop first and adding
+        // the ff after left +0.13 / -0.7 rad/s of authority at vy_gain 1.5
+        // and the heading oscillated +-10 deg.
+        return std::clamp(out + yaw_ff_, -yaw_rate_max_cmd_, yaw_rate_max_cmd_);
     }
     const double reverse = yaw_rate_reverse_ratio_ * std::fabs(target_wz_);
     if (target_wz_ > 0.0) {
@@ -354,7 +392,8 @@ void PiAmrController::updateYawRateLoop(double gyro_z_rad_s)
 
     // Anti-windup: keep the integral only if the output is not saturated in
     // the direction the error pushes.
-    const double unclamped = target_wz_ + yaw_rate_kp_ * error + yaw_rate_ki_ * yaw_rate_integral_;
+    const double unclamped = target_wz_ + rateKp() * error + rateKi() * yaw_rate_integral_ +
+        (heading_hold_active_ ? yaw_ff_ : 0.0);
     const double out = yawRateLoopOutput();
     if (std::fabs(unclamped - out) > 1e-9 && (unclamped - out) * error > 0.0) {
         yaw_rate_integral_ = previous_integral;

@@ -49,10 +49,13 @@
     # Teleop precision (2026-12-21, after the wheel remount):
     # raw tests: vy 0.1 -> body yaw -0.34 rad/s; raw wz 0.3 -> body 0.26 rad/s (89 %).
     heading_hold_enable: true      # hold gyro heading while translating without a wz command
-    heading_hold_kp: 1.5
-    heading_hold_max_rate: 0.3
+    heading_hold_kp: 0.8           # 1.5 swung wz_sent to the 0.7 ceiling, heading +-5..10 deg
+    heading_hold_max_rate: 0.15
     heading_hold_linear_min: 0.005
     vy_yaw_ff: 3.8                 # per m/s of vy drive, cancels strafe-induced yaw
-    vy_gain: 1.5                   # 2.9 saturated the yaw loop (-58 deg in 5 s); ~1.7 is the yaw-authority limit
+    vy_gain: 1.0                   # 1.5: front/rear wheel speeds 0.39 vs -0.09 m/s at yaw-cmd peaks, robot shook (user teleop 12-21)
+    heading_hold_rate_kp: 0.3      # spin gains (1.0/4.0) rang at 0.7-1.2 s, gyro sd 0.1-0.27 rad/s (teleop bag 12-21)
+    heading_hold_rate_ki: 1.0
+    cmd_wheel_speed_max: 0.4       # motors reach ~0.47-0.50 m/s under load (teleop bag 12-21)
     vx_per_vy: 0.175               # along-track drift was -0.175 m per m of vy cmd (both sides)
     cmd_vel_timeout_s: 0.5         # re-apply last cmd at 50 Hz up to 0.5 s (= STM32 UART watchdog)
