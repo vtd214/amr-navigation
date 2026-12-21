@@ -249,6 +249,10 @@ void PiAmrController::applyCommand()
         if (hold) {
             heading_ref_ = imu_yaw_;
         }
+        RCLCPP_INFO(this->get_logger(),
+            "heading hold %s: cmd (%.3f, %.3f, %.3f) imu_age=%.3f s yaw=%.1f deg ref=%.1f deg",
+            hold ? "ON" : "OFF", cmd_vx_, cmd_vy_, cmd_wz_, imu_age,
+            imu_yaw_ * 180.0 / M_PI, heading_ref_ * 180.0 / M_PI);
     }
     heading_hold_active_ = hold;
 
