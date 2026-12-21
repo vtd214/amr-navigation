@@ -66,7 +66,7 @@ controller_server:
     FollowPath:
       plugin: nav2_rotation_shim_controller::RotationShimController
       debug_trajectory_details: true
-      min_vel_x: -0.15
+      min_vel_x: 0.0               # no reversing: a goal behind is reached by turning in place (RotationShim) first
       min_vel_y: 0.0
       max_vel_x: 0.15
       max_vel_y: 0.0
@@ -212,7 +212,7 @@ velocity_smoother:
     scale_velocities: false
     feedback: OPEN_LOOP
     max_velocity: [0.15, 0.0, 0.3]
-    min_velocity: [-0.15, 0.0, -0.3]
+    min_velocity: [0.0, 0.0, -0.3]
     max_accel: [1.0, 0.0, 1.5]
     max_decel: [-1.0, 0.0, -1.5]
     odom_topic: /odometry/filtered
