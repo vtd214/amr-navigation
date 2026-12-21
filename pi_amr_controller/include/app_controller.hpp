@@ -47,6 +47,7 @@ private:
     bool handleImuFeedback(const uint8_t *frame); //moi them
     void updateYawRateLoop(double gyro_z_rad_s);
     double yawRateLoopOutput() const;
+    void applyCommand();
 
     void updateLoop();
     uint8_t calculateCRC(const uint8_t* data, std::size_t length);
@@ -135,6 +136,32 @@ private:
     // "cmd": scale with the wz requested on /cmd_vel.
     std::string rotate_comp_source_{"sent"};
     rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr yaw_rate_debug_pub_;
+
+    // Heading hold (2026-12-21): with a translation command and no rotation
+    // command, the yaw-rate loop holds the gyro heading captured when the
+    // translation started (target rate = kp x heading error).
+    bool heading_hold_enable_{false};
+    double heading_hold_kp_{1.5};            // rad/s per rad of heading error
+    double heading_hold_max_rate_{0.3};      // |rate target| limit, rad/s
+    double heading_hold_linear_min_{0.005};  // |(vx, vy)| cmd above this, m/s
+    bool heading_hold_active_{false};
+    double imu_yaw_{0.0};                    // integrated gyro z, rad
+    double heading_ref_{0.0};
+    // Feed-forward against the yaw that a lateral command causes:
+    // wz sent += vy_yaw_ff x vy cmd (rad/s per m/s, REP-103).
+    double vy_yaw_ff_{0.0};
+    // Re-apply the last /cmd_vel at the 50 Hz loop while it is younger than
+    // this (s), so the yaw loop keeps correcting between sparse teleop
+    // messages; when it expires a zero command is sent once. 0 = off (send
+    // only on /cmd_vel, as before).
+    double cmd_vel_timeout_s_{0.0};
+    double cmd_vx_{0.0}, cmd_vy_{0.0}, cmd_wz_{0.0};
+    rclcpp::Time last_cmd_time_{0, 0, RCL_ROS_TIME};
+    bool cmd_active_{false};
+    // Wheel radius the STM32 firmware uses to turn m/s into rpm. When > 0,
+    // commands are scaled by firmware_wheel_radius / wheel_radius so the
+    // real speed matches the request. 0 = no scaling.
+    double firmware_wheel_radius_{0.0};
 
     // Speeds & Pose
     double target_vx_{0.0}, target_vy_{0.0}, target_wz_{0.0};

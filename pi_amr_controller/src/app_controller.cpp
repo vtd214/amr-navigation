@@ -83,6 +83,20 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
             rotate_comp_source_.c_str());
         rotate_comp_source_ = "sent";
     }
+    this->declare_parameter<bool>("heading_hold_enable", heading_hold_enable_);
+    this->declare_parameter<double>("heading_hold_kp", heading_hold_kp_);
+    this->declare_parameter<double>("heading_hold_max_rate", heading_hold_max_rate_);
+    this->declare_parameter<double>("heading_hold_linear_min", heading_hold_linear_min_);
+    this->declare_parameter<double>("vy_yaw_ff", vy_yaw_ff_);
+    this->declare_parameter<double>("cmd_vel_timeout_s", cmd_vel_timeout_s_);
+    this->declare_parameter<double>("firmware_wheel_radius", firmware_wheel_radius_);
+    this->get_parameter("heading_hold_enable", heading_hold_enable_);
+    this->get_parameter("heading_hold_kp", heading_hold_kp_);
+    this->get_parameter("heading_hold_max_rate", heading_hold_max_rate_);
+    this->get_parameter("heading_hold_linear_min", heading_hold_linear_min_);
+    this->get_parameter("vy_yaw_ff", vy_yaw_ff_);
+    this->get_parameter("cmd_vel_timeout_s", cmd_vel_timeout_s_);
+    this->get_parameter("firmware_wheel_radius", firmware_wheel_radius_);
     if (lateral_sign_ != 1.0 && lateral_sign_ != -1.0) {
         RCLCPP_WARN(this->get_logger(), "lateral_sign must be +1 or -1; got %.3f, using -1", lateral_sign_);
         lateral_sign_ = -1.0;
@@ -146,6 +160,12 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         rotate_vx_comp_, rotate_vy_comp_, rotate_vx_comp_abs_, rotate_comp_source_.c_str(),
         rotate_comp_linear_deadband_,
         yaw_rate_reverse_ratio_);
+    RCLCPP_INFO(this->get_logger(),
+        "heading hold: %s kp=%.2f max_rate=%.2f linear_min=%.3f | vy_yaw_ff=%.3f | cmd_vel_timeout=%.2f s | "
+        "firmware_wheel_radius=%.4f (cmd scale %.4f)",
+        heading_hold_enable_ ? "on" : "off", heading_hold_kp_, heading_hold_max_rate_, heading_hold_linear_min_,
+        vy_yaw_ff_, cmd_vel_timeout_s_, firmware_wheel_radius_,
+        firmware_wheel_radius_ > 0.0 ? firmware_wheel_radius_ / radius_ : 1.0);
 }
 
 PiAmrController::~PiAmrController()
@@ -203,32 +223,63 @@ void PiAmrController::initSerial()
 
 void PiAmrController::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg)
 {
-    const double previous_wz = target_wz_;
-    target_wz_ = msg->angular.z;
+    cmd_vx_ = msg->linear.x;
+    cmd_vy_ = msg->linear.y;
+    cmd_wz_ = msg->angular.z;
+    last_cmd_time_ = this->now();
+    cmd_active_ = true;
+    applyCommand();
+}
 
-    // A new rotation request (start, stop or reversal) restarts the integral.
-    if (std::fabs(target_wz_) < yaw_rate_deadband_ ||
-        (previous_wz * target_wz_) < 0.0) {
+void PiAmrController::applyCommand()
+{
+    const double previous_wz = target_wz_;
+    const double v_lin = std::hypot(cmd_vx_, cmd_vy_);
+    const bool rotating = std::fabs(cmd_wz_) >= yaw_rate_deadband_;
+    const double imu_age = yaw_rate_have_imu_ ? (this->now() - yaw_rate_last_imu_time_).seconds() : 1e9;
+    const bool imu_fresh = imu_age >= 0.0 && imu_age <= yaw_rate_imu_timeout_s_;
+    const bool hold = heading_hold_enable_ && yaw_rate_loop_enable_ && !rotating &&
+        v_lin > heading_hold_linear_min_ && imu_fresh;
+
+    if (hold != heading_hold_active_) {
+        // Entering or leaving the hold restarts the loop.
         yaw_rate_integral_ = 0.0;
         yaw_rate_stall_elapsed_ = 0.0;
         yaw_rate_stalled_ = false;
+        if (hold) {
+            heading_ref_ = imu_yaw_;
+        }
+    }
+    heading_hold_active_ = hold;
+
+    if (hold) {
+        const double err = std::remainder(heading_ref_ - imu_yaw_, 2.0 * M_PI);
+        target_wz_ = std::clamp(heading_hold_kp_ * err, -heading_hold_max_rate_, heading_hold_max_rate_);
+    } else {
+        target_wz_ = cmd_wz_;
+        // A new rotation request (start, stop or reversal) restarts the integral.
+        if (std::fabs(target_wz_) < yaw_rate_deadband_ || (previous_wz * target_wz_) < 0.0) {
+            yaw_rate_integral_ = 0.0;
+            yaw_rate_stall_elapsed_ = 0.0;
+            yaw_rate_stalled_ = false;
+        }
     }
 
-    const double wz_sent = yawRateLoopOutput();
+    double wz_sent = yawRateLoopOutput();
+    if (vy_yaw_ff_ != 0.0) {
+        wz_sent = std::clamp(wz_sent + vy_yaw_ff_ * cmd_vy_, -yaw_rate_max_cmd_, yaw_rate_max_cmd_);
+    }
     yaw_rate_wz_sent_ = wz_sent;
 
     // Spin-drift compensation in the REP-103 body frame (+y = left), before
-    // lateral_sign_. It scales with the wz actually sent (the wheel motion
-    // that causes the drift). With both gains 0 nothing changes.
-    // Only for an in-place spin: with a translation command the drift model does
-    // not hold and the added vx/vy pushed the robot 2-3x too far (2026-12-20).
-    const bool pure_spin = std::hypot(msg->linear.x, msg->linear.y) <= rotate_comp_linear_deadband_;
+    // lateral_sign_. Only for an in-place spin (see rotate_comp_linear_deadband).
+    const bool pure_spin = v_lin <= rotate_comp_linear_deadband_;
     const double wz_comp = !pure_spin ? 0.0
-        : (rotate_comp_source_ == "cmd") ? msg->angular.z : wz_sent;
-    target_vx_ = msg->linear.x + rotate_vx_comp_ * wz_comp + rotate_vx_comp_abs_ * std::fabs(wz_comp);
-    target_vy_ = lateral_sign_ * (msg->linear.y + rotate_vy_comp_ * wz_comp);
+        : (rotate_comp_source_ == "cmd") ? cmd_wz_ : wz_sent;
+    target_vx_ = cmd_vx_ + rotate_vx_comp_ * wz_comp + rotate_vx_comp_abs_ * std::fabs(wz_comp);
+    target_vy_ = lateral_sign_ * (cmd_vy_ + rotate_vy_comp_ * wz_comp);
 
-    // Mecanum inverse kinematics (m/s per wheel), as sent to the STM32:
+    // Mecanum inverse kinematics (m/s per wheel), as the STM32 computes it:
     // v1: Front Left, v2: Front Right, v3: Rear Left, v4: Rear Right
     double k = (base_x_ + base_y_);
     target_v_[0] = target_vx_ - target_vy_ - k * wz_sent;
@@ -244,7 +295,8 @@ double PiAmrController::yawRateLoopOutput() const
     if (yaw_rate_stalled_) {
         return 0.0;  // latched until the rotation request ends or reverses
     }
-    if (!yaw_rate_loop_enable_ || std::fabs(target_wz_) < yaw_rate_deadband_ || !yaw_rate_have_imu_) {
+    if (!yaw_rate_loop_enable_ || !yaw_rate_have_imu_ ||
+        (!heading_hold_active_ && std::fabs(target_wz_) < yaw_rate_deadband_)) {
         return target_wz_;
     }
     const double age = (this->now() - yaw_rate_last_imu_time_).seconds();
@@ -254,6 +306,9 @@ double PiAmrController::yawRateLoopOutput() const
     const double error = target_wz_ - yaw_rate_last_gyro_;
     double out = target_wz_ + yaw_rate_kp_ * error + yaw_rate_ki_ * yaw_rate_integral_;
     // Never reverse the requested direction, never exceed the limit.
+    if (heading_hold_active_) {
+        return std::clamp(out, -yaw_rate_max_cmd_, yaw_rate_max_cmd_);
+    }
     const double reverse = yaw_rate_reverse_ratio_ * std::fabs(target_wz_);
     if (target_wz_ > 0.0) {
         out = std::clamp(out, -reverse, yaw_rate_max_cmd_);
@@ -271,7 +326,11 @@ void PiAmrController::updateYawRateLoop(double gyro_z_rad_s)
     yaw_rate_last_imu_time_ = now;
     yaw_rate_have_imu_ = true;
 
-    if (!yaw_rate_loop_enable_ || std::fabs(target_wz_) < yaw_rate_deadband_) {
+    if (dt > 0.0 && dt <= yaw_rate_imu_timeout_s_) {
+        imu_yaw_ += gyro_z_rad_s * dt;  // heading for the heading hold
+    }
+
+    if (!yaw_rate_loop_enable_ || (!heading_hold_active_ && std::fabs(target_wz_) < yaw_rate_deadband_)) {
         yaw_rate_integral_ = 0.0;
         return;
     }
@@ -292,7 +351,7 @@ void PiAmrController::updateYawRateLoop(double gyro_z_rad_s)
     }
 
     // Stall guard (e.g. robot blocked by an obstacle or held).
-    if (std::fabs(out) >= yaw_rate_max_cmd_ - 1e-6 &&
+    if (!heading_hold_active_ && std::fabs(out) >= yaw_rate_max_cmd_ - 1e-6 &&
         std::fabs(gyro_z_rad_s) < yaw_rate_stall_ratio_ * std::fabs(target_wz_)) {
         yaw_rate_stall_elapsed_ += dt;
         if (!yaw_rate_stalled_ && yaw_rate_stall_elapsed_ > yaw_rate_stall_time_s_) {
@@ -309,7 +368,8 @@ void PiAmrController::updateYawRateLoop(double gyro_z_rad_s)
     }
 
     std_msgs::msg::Float64MultiArray dbg;
-    dbg.data = {target_wz_, gyro_z_rad_s, yawRateLoopOutput(), yaw_rate_integral_};
+    dbg.data = {target_wz_, gyro_z_rad_s, yawRateLoopOutput(), yaw_rate_integral_,
+                heading_hold_active_ ? 1.0 : 0.0, imu_yaw_, heading_ref_, yaw_rate_wz_sent_};
     yaw_rate_debug_pub_->publish(dbg);
 }
 
@@ -339,9 +399,12 @@ void PiAmrController::sendTargetVelocity(const double &vx, const double &vy, con
 {
     if (serial_fd_ == -1) return;
 
-    int16_t vx_int = velocityToInt16(vx);
-    int16_t vy_int = velocityToInt16(vy);
-    int16_t wz_int = velocityToInt16(wz);
+    // Firmware turns m/s into rpm with its own wheel radius: scale so the
+    // real wheel surface speed matches the request.
+    const double scale = (firmware_wheel_radius_ > 0.0 && radius_ > 0.0) ? firmware_wheel_radius_ / radius_ : 1.0;
+    int16_t vx_int = velocityToInt16(vx * scale);
+    int16_t vy_int = velocityToInt16(vy * scale);
+    int16_t wz_int = velocityToInt16(wz * scale);
 
     uint8_t frame[11];
     frame[0] = 0xAA;
@@ -493,6 +556,18 @@ void PiAmrController::updateLoop()
 {
     // 1. Process feedback bytes from STM32
     processSerialData();
+
+    // 1b. Re-apply the last command so the yaw loop / heading hold keep
+    // correcting between sparse /cmd_vel messages (teleop_twist_keyboard).
+    if (cmd_vel_timeout_s_ > 0.0 && cmd_active_) {
+        if ((this->now() - last_cmd_time_).seconds() > cmd_vel_timeout_s_) {
+            cmd_active_ = false;
+            cmd_vx_ = cmd_vy_ = cmd_wz_ = 0.0;
+            applyCommand();  // one explicit stop
+        } else {
+            applyCommand();
+        }
+    }
 
     // 2. Mecanum forward kinematics
     double current_vx = (current_v1_ + current_v2_ + current_v3_ + current_v4_) / 4.0;
