@@ -8,5 +8,6 @@ sick_tim_5xx:
     skip: 0
     time_offset: 0.0
     auto_reconnect: true
+    use_binary_protocol: false   # scanner boots in CoLa A (ASCII); true makes the driver switch it to binary + TCP restart (red LED, start 30-130 s)
     intensity: true
     intensity_resolution_16bit: false
