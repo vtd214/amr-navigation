@@ -53,6 +53,6 @@
     heading_hold_max_rate: 0.3
     heading_hold_linear_min: 0.005
     vy_yaw_ff: 3.8                 # per m/s of vy drive, cancels strafe-induced yaw
-    vy_gain: 1.0                   # 2.9 tried: strafe yaw grows with it and saturates yaw_rate_max_cmd (-58 deg in 5 s)
+    vy_gain: 1.5                   # 2.9 saturated the yaw loop (-58 deg in 5 s); ~1.7 is the yaw-authority limit
     vx_per_vy: 0.175               # along-track drift was -0.175 m per m of vy cmd (both sides)
     cmd_vel_timeout_s: 0.5         # re-apply last cmd at 50 Hz up to 0.5 s (= STM32 UART watchdog)
