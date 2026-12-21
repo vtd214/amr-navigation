@@ -8,7 +8,8 @@
   ros__parameters:
     port_name: "/dev/ttyACM0"
     uart_checksum: "crc16"      # firmware feature/uart-crc16 (d8f7a4f) flashed 2026-12-19
-    wheel_radius: 0.0485
+    wheel_radius: 0.0472          # 2026-12-21 tape: fwd 98 cm, back 96.5 cm per 100 cm commanded (0.0485 x 0.973)
+    firmware_wheel_radius: 0.0485 # STM32 WHEEL_DIAMETER_M 0.097 -> commands scaled x1.0275
     base_x: 0.170055
     base_y: 0.167845
     lateral_sign: -1.0          # command sign kept as before; odom vy now REP-103
@@ -40,8 +41,16 @@
     # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
     # frame). 0 = off; to be tuned on the floor (direction not known yet).
     rotate_vx_comp: 0.0
-    rotate_vy_comp: -0.26          # -0.20 (2026-12-20) CCW (+22;10): loop added wz 0.28 -> more spin drift
+    rotate_vy_comp: 0.0            # 2026-12-21 wheels remounted (O): old -0.26 measured on wrong mounting, re-tune
     # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
     rotate_comp_source: "cmd"
     rotate_comp_linear_deadband: 10.0  # 2026-12-20 arc vx0.1 wz0.2 8 s: comp only on pure spin -> tape (-30;136) cm vs EKF (56;51); comp always on -> tape (23;43) vs EKF (33;48)
-    rotate_vx_comp_abs: -0.08      # frozen 2026-12-20: CCW x 0:+18 -0.07:+12 -0.088:+15(y-8) -0.10:-6.5; run-to-run scatter ~10 cm > tuning effect
+    rotate_vx_comp_abs: 0.0        # 2026-12-21 reset after wheel remount (was -0.08)
+    # Teleop precision (2026-12-21, after the wheel remount):
+    # raw tests: vy 0.1 -> body yaw -0.34 rad/s; raw wz 0.3 -> body 0.26 rad/s (89 %).
+    heading_hold_enable: true      # hold gyro heading while translating without a wz command
+    heading_hold_kp: 1.5
+    heading_hold_max_rate: 0.3
+    heading_hold_linear_min: 0.005
+    vy_yaw_ff: 3.8                 # +0.34/0.89 rad/s per 0.1 m/s vy, cancels the strafe-induced yaw
+    cmd_vel_timeout_s: 0.5         # re-apply last cmd at 50 Hz up to 0.5 s (= STM32 UART watchdog)
