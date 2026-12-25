@@ -63,4 +63,4 @@ LiDAR drivers are not included. Install the one that matches your `LIDAR_TYPE`.
 
 - [stm32-mecanum-controller](https://github.com/vtd214/stm32-mecanum-controller): motor control firmware
 - [TIV-AMR-Status-Display](https://github.com/vtd214/TIV-AMR-Status-Display): ESP32 status display
-- [IMU_Calibration_BMI088-](https://github.com/vtd214/IMU_Calibration_BMI088-): IMU calibration tool
+- [IMU_Calibration_BMI088](https://github.com/vtd214/IMU_Calibration_BMI088): IMU calibration tool
