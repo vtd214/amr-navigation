@@ -49,7 +49,7 @@ LiDAR drivers are not included. Install the one that matches your `LIDAR_TYPE`.
 | Argument | Default | Description |
 | --- | --- | --- |
 | `simulation_mode` | `false` | Start Gazebo instead of the robot hardware |
-| `run_gazebo_client` | `false` | Open the Gazebo window |
+| `run_gazebo_client` | `false` | Not used yet: Gazebo always runs without a window |
 | `run_rviz` | `false` | Open RViz (requires `nav2_bringup`) |
 | `use_sim_time` | `false` | Use the simulation clock |
 | `params_file` | `/var/amr/config/amr_bringup_params.yaml` | Parameter file |
