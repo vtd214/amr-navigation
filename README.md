@@ -4,6 +4,8 @@ ROS 2 workspace for a mecanum-wheel autonomous mobile robot running on a Raspber
 
 > **Status:** in development. This is a snapshot of the robot's workspace. See [Current limitations](#current-limitations).
 
+For the system design, data flow and serial protocol, see [Architecture](docs/ARCHITECTURE.md).
+
 ## Packages
 
 ### Robot packages
