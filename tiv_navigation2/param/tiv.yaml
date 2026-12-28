@@ -64,52 +64,47 @@ controller_server:
     # turning in place counts as progress, so a robot that really stands still is noticed after 7 s (x2 tries before the recoveries)
     progress_checker: {plugin: 'nav2_controller::PoseProgressChecker', required_movement_radius: 0.25, required_movement_angle: 0.3, movement_time_allowance: 7.0}
     general_goal_checker: {stateful: true, plugin: 'nav2_controller::SimpleGoalChecker', xy_goal_tolerance: 0.15, yaw_goal_tolerance: 0.2}
+    # Smooth driving (2026-12-28): MPPI behind the rotation shim. The DWB version is kept in tiv_dwb.yaml.
     FollowPath:
       plugin: nav2_rotation_shim_controller::RotationShimController
-      debug_trajectory_details: true
-      min_vel_x: 0.0               # no reversing: a goal behind is reached by turning in place (RotationShim) first
-      min_vel_y: 0.0
-      max_vel_x: 0.15
-      max_vel_y: 0.0
-      max_vel_theta: 0.3
-      min_speed_xy: 0.0
-      max_speed_xy: 0.15
-      min_speed_theta: 0.0
-      acc_lim_x: 1.0
-      acc_lim_y: 1.0
-      acc_lim_theta: 1.5
-      decel_lim_x: -1.0
-      decel_lim_y: -1.0
-      decel_lim_theta: -1.5
-      vx_samples: 15
-      vy_samples: 1
-      vtheta_samples: 15
-      sim_time: 1.7
-      linear_granularity: 0.05
-      angular_granularity: 0.025
-      transform_tolerance: 0.2
-      xy_goal_tolerance: 0.15
-      trans_stopped_velocity: 0.25
-      short_circuit_trajectory_evaluation: true
-      stateful: true
-      critics: [RotateToGoal, Oscillation, BaseObstacle, GoalAlign, PathAlign, PathDist, GoalDist]
-      BaseObstacle.scale: 0.1
-      PathAlign.scale: 24.0
-      PathAlign.forward_point_distance: 0.1
-      GoalAlign.scale: 24.0
-      GoalAlign.forward_point_distance: 0.1
-      PathDist.scale: 24.0
-      GoalDist.scale: 24.0
-      RotateToGoal.scale: 32.0
-      RotateToGoal.slowing_factor: 5.0
-      RotateToGoal.lookahead_time: -1.0
-      primary_controller: dwb_core::DWBLocalPlanner
-      angular_dist_threshold: 0.2
-      angular_disengage_threshold: 0.1   # default 0.785: a turn of 11-45 deg was dropped after one 0.05 s step, so the robot stood still
-      forward_sampling_distance: 0.5
+      primary_controller: nav2_mppi_controller::MPPIController
+      angular_dist_threshold: 0.6
+      angular_disengage_threshold: 0.1
+      forward_sampling_distance: 0.3
       rotate_to_heading_angular_vel: 0.3
       max_angular_accel: 1.5
       simulate_ahead_time: 1.0
+      motion_model: DiffDrive
+      time_steps: 40
+      model_dt: 0.1
+      batch_size: 2000
+      iteration_count: 1
+      vx_std: 0.1
+      vy_std: 0.0
+      wz_std: 0.25
+      vx_max: 0.15
+      vx_min: 0.0
+      vy_max: 0.0
+      wz_max: 0.3
+      ax_max: 1.0
+      ax_min: -1.0
+      az_max: 1.5
+      prune_distance: 1.0
+      transform_tolerance: 0.2
+      temperature: 0.3
+      gamma: 0.015
+      visualize: false
+      reset_period: 1.0
+      regenerate_noises: false
+      critics: [ConstraintCritic, CostCritic, GoalCritic, GoalAngleCritic, PathAlignCritic, PathFollowCritic, PathAngleCritic, PreferForwardCritic]
+      ConstraintCritic: {enabled: true, cost_power: 1, cost_weight: 4.0}
+      CostCritic: {enabled: true, cost_power: 1, cost_weight: 2.0, critical_cost: 300.0, consider_footprint: true, collision_cost: 1000000.0, near_goal_distance: 0.6, trajectory_point_step: 2}
+      GoalCritic: {enabled: true, cost_power: 1, cost_weight: 12.0, threshold_to_consider: 0.6}
+      GoalAngleCritic: {enabled: true, cost_power: 1, cost_weight: 3.0, threshold_to_consider: 0.2}
+      PathAlignCritic: {enabled: true, cost_power: 1, cost_weight: 10.0, max_path_occupancy_ratio: 0.05, trajectory_point_step: 4, threshold_to_consider: 0.6, offset_from_furthest: 8, use_path_orientations: false}
+      PathFollowCritic: {enabled: true, cost_power: 1, cost_weight: 12.0, offset_from_furthest: 5, threshold_to_consider: 0.6}
+      PathAngleCritic: {enabled: true, cost_power: 1, cost_weight: 2.0, offset_from_furthest: 4, threshold_to_consider: 0.4, max_angle_to_furthest: 0.8, mode: 0}
+      PreferForwardCritic: {enabled: true, cost_power: 1, cost_weight: 5.0, threshold_to_consider: 0.4}
     odom_topic: /odometry/filtered
 local_costmap:
   local_costmap:
