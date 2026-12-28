@@ -30,6 +30,9 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(os.path.join(nav2, 'launch', 'bringup_launch.py')),
             launch_arguments={'map': map_yaml, 'params_file': params,
                               'use_sim_time': use_sim_time, 'autostart': 'true'}.items()),
+        # lone stray lidar points out before the costmaps see them (/scan -> /scan_filtered)
+        Node(package='tiv_navigation2', executable='scan_filter.py', name='scan_filter', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}], respawn=True, respawn_delay=1.0),
         Node(package='rviz2', executable='rviz2', name='rviz2', output='screen',
              arguments=['-d', os.path.join(nav2, 'rviz', 'nav2_default_view.rviz')],
              parameters=[{'use_sim_time': use_sim_time}],

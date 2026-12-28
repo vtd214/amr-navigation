@@ -14,12 +14,22 @@
               <Fallback name="KeepPathWhileValid">
                 <!-- TIV: keep the current path while it is still free (new goal or blocked path: plan again).
                      Planning every second made the path jump between two routes when obstacle cells flickered. -->
-                <ReactiveSequence>
+                <Sequence>
                   <Inverter>
                     <GlobalUpdatedGoal/>
                   </Inverter>
-                  <IsPathValid path="{path}"/>
-                </ReactiveSequence>
+                  <!-- TIV: blocked only counts when three checks in a row, 1.2 s apart, say so: a cell at the edge of a gap
+                       that flickers for one map update made the robot turn to the other route and back again. -->
+                  <Fallback>
+                    <IsPathValid path="{path}"/>
+                    <Delay delay_msec="1200">
+                      <IsPathValid path="{path}"/>
+                    </Delay>
+                    <Delay delay_msec="1200">
+                      <IsPathValid path="{path}"/>
+                    </Delay>
+                  </Fallback>
+                </Sequence>
                 <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
               </Fallback>
             </ReactiveSequence>
