@@ -104,6 +104,7 @@ controller_server:
       RotateToGoal.lookahead_time: -1.0
       primary_controller: dwb_core::DWBLocalPlanner
       angular_dist_threshold: 0.2
+      angular_disengage_threshold: 0.1   # default 0.785: a turn of 11-45 deg was dropped after one 0.05 s step, so the robot stood still
       forward_sampling_distance: 0.5
       rotate_to_heading_angular_vel: 0.3
       max_angular_accel: 1.5
