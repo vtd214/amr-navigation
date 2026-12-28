@@ -16,9 +16,14 @@
             <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>
         </RateController>
+        <!-- TIV: still stuck after a wait and a second try: slow reverse out of a pocket too narrow to turn in.
+             The lidar is blind behind (130 deg): only obstacles the local costmap remembers stop it. -->
         <RecoveryNode number_of_retries="1" name="FollowPath">
-          <FollowPath path="{path}" controller_id="FollowPath"/>
-          <Wait wait_duration="1"/><!-- TIV: local costmap is NOT cleared: it remembers obstacles in the rear blind spot -->
+          <RecoveryNode number_of_retries="1" name="FollowPathRetry">
+            <FollowPath path="{path}" controller_id="FollowPath"/>
+            <Wait wait_duration="1"/><!-- TIV: local costmap is NOT cleared: it remembers obstacles in the rear blind spot -->
+          </RecoveryNode>
+          <BackUp backup_dist="0.5" backup_speed="0.05" time_allowance="15"/>
         </RecoveryNode>
       </PipelineSequence>
       <ReactiveFallback name="RecoveryFallback">
@@ -30,7 +35,7 @@
           </Sequence>
           <Spin spin_dist="1.57"/>
           <Wait wait_duration="5"/>
-          <!-- TIV: no BackUp, lidar is blind behind the robot (90 deg rear gap) -->
+          <!-- TIV: no BackUp here (lidar blind behind), it is only used when FollowPath is stuck -->
         </RoundRobin>
       </ReactiveFallback>
     </RecoveryNode>
