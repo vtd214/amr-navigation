@@ -94,6 +94,8 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
     this->declare_parameter<double>("heading_hold_rate_kp", heading_hold_rate_kp_);
     this->declare_parameter<double>("heading_hold_rate_ki", heading_hold_rate_ki_);
     this->declare_parameter<double>("cmd_vel_timeout_s", cmd_vel_timeout_s_);
+    this->declare_parameter<bool>("uart_half_duplex", uart_half_duplex_);
+    this->get_parameter("uart_half_duplex", uart_half_duplex_);
     this->declare_parameter<double>("firmware_wheel_radius", firmware_wheel_radius_);
     this->get_parameter("heading_hold_enable", heading_hold_enable_);
     this->get_parameter("heading_hold_kp", heading_hold_kp_);
@@ -142,15 +144,21 @@ PiAmrController::PiAmrController(const rclcpp::NodeOptions & options)
         std::chrono::milliseconds(20),
         std::bind(&PiAmrController::updateLoop, this));
 
+    if (uart_half_duplex_) {
+        serial_timer_ = this->create_wall_timer(
+            std::chrono::milliseconds(2), std::bind(&PiAmrController::serialPoll, this));
+    }
+
     // Telemetry health, every 10 s
     stats_timer_ = this->create_wall_timer(
         std::chrono::seconds(10),
         [this]() {
             RCLCPP_INFO(this->get_logger(),
-                "telemetry: wheel ok=%lu rejected=%lu | imu ok=%lu rejected=%lu | rx frames xor=%lu crc16=%lu",
+                "telemetry: wheel ok=%lu rejected=%lu | imu ok=%lu rejected=%lu | rx frames xor=%lu crc16=%lu | tx in gap=%lu blind=%lu",
                 static_cast<unsigned long>(wheel_frames_ok_), static_cast<unsigned long>(wheel_frames_rejected_),
                 static_cast<unsigned long>(imu_frames_ok_), static_cast<unsigned long>(imu_frames_rejected_),
-                static_cast<unsigned long>(rx_xor_frames_), static_cast<unsigned long>(rx_crc16_frames_));
+                static_cast<unsigned long>(rx_xor_frames_), static_cast<unsigned long>(rx_crc16_frames_),
+                static_cast<unsigned long>(tx_in_gap_), static_cast<unsigned long>(tx_blind_));
         });
 
     RCLCPP_INFO(this->get_logger(),
@@ -467,7 +475,35 @@ void PiAmrController::sendTargetVelocity(const double &vx, const double &vy, con
     frame[8] = wz_int & 0xFF;
     const std::size_t frame_len = finishFrame(frame, 9);
 
-    write(serial_fd_, frame, frame_len);
+    queueFrame(tx_velocity_, frame, frame_len);
+}
+
+void PiAmrController::queueFrame(std::vector<uint8_t>& slot, const uint8_t* frame, std::size_t len)
+{
+    if (!uart_half_duplex_) {
+        write(serial_fd_, frame, len);
+        return;
+    }
+    slot.assign(frame, frame + len);  // a newer command replaces a waiting one
+}
+
+void PiAmrController::serialPoll()
+{
+    processSerialData();
+    if (serial_fd_ == -1 || (tx_velocity_.empty() && tx_pid_.empty())) return;
+
+    const auto now = std::chrono::steady_clock::now();
+    const auto quiet = now - last_rx_;
+    const bool in_gap = !tx_slot_used_ && quiet >= kTxQuietMin && quiet <= kTxQuietMax;
+    const bool silent = quiet > kTxSilent;
+    if (!in_gap && !silent) return;
+
+    std::vector<uint8_t>& slot = !tx_velocity_.empty() ? tx_velocity_ : tx_pid_;
+    if (write(serial_fd_, slot.data(), slot.size()) == static_cast<ssize_t>(slot.size())) {
+        slot.clear();
+        ++(in_gap ? tx_in_gap_ : tx_blind_);
+    }
+    tx_slot_used_ = true;
 }
 
 void PiAmrController::sendWheelPidParameters(const std::array<double, 4>& kp,
@@ -508,7 +544,7 @@ void PiAmrController::sendWheelPidParameters(const std::array<double, 4>& kp,
     // Byte 27 is the XOR CRC of the first 27 bytes (indices 0 to 26)
     const std::size_t frame_len = finishFrame(frame, 27);
 
-    write(serial_fd_, frame, frame_len);
+    queueFrame(tx_pid_, frame, frame_len);
 }
 
 void PiAmrController::processSerialData()
@@ -519,6 +555,8 @@ void PiAmrController::processSerialData()
     int bytes_read = read(serial_fd_, buffer, sizeof(buffer));
 
     if (bytes_read > 0) {
+        last_rx_ = std::chrono::steady_clock::now();
+        tx_slot_used_ = false;
         serial_rx_buffer_.insert(serial_rx_buffer_.end(), buffer, buffer + bytes_read);
     }
 

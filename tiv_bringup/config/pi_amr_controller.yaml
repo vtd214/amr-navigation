@@ -8,6 +8,7 @@
   ros__parameters:
     port_name: "/dev/ttyACM0"
     uart_checksum: "crc16"      # firmware feature/uart-crc16 (d8f7a4f) flashed 2026-12-19
+    uart_half_duplex: true      # RS485 two-wire link: send only in the gap after an STM32 burst (2026-12-28: free-running TX lost up to 100 % of the telemetry)
     wheel_radius: 0.0472          # 2026-12-21 tape: fwd 98 cm, back 96.5 cm per 100 cm commanded (0.0485 x 0.973)
     firmware_wheel_radius: 0.0485 # STM32 WHEEL_DIAMETER_M 0.097 -> commands scaled x1.0275
     base_x: 0.170055

@@ -1,6 +1,7 @@
 #ifndef PI_AMR_CONTROLLER_HPP_
 #define PI_AMR_CONTROLLER_HPP_
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -42,6 +43,9 @@ private:
     void sendWheelPidParameters(const std::array<double, 4>& kp,
                              const std::array<double, 4>& ki,
                              const std::array<double, 4>& kd);
+    // Send a frame now, or (uart_half_duplex) keep it until the RS485 line is free.
+    void queueFrame(std::vector<uint8_t>& slot, const uint8_t* frame, std::size_t len);
+    void serialPoll();
     void processSerialData(); // Hàm bóc tách dữ liệu linh hoạt (vận tốc & PID)
     
     bool handleImuFeedback(const uint8_t *frame); //moi them
@@ -68,6 +72,21 @@ private:
     uint64_t rx_crc16_frames_{0}, rx_xor_frames_{0};
     std::string port_name_;
     std::vector<uint8_t> serial_rx_buffer_;
+    // The link is two-wire RS485 (half duplex): the STM32 sends a burst of up
+    // to ~2.1 ms every 20 ms without listening first, so a command written at
+    // a random time destroys both frames. With uart_half_duplex the port is
+    // polled every 2 ms and a pending frame goes out only in the quiet gap
+    // kTxQuietMin..kTxQuietMax after the last received byte. If nothing is
+    // received for kTxSilent the frame is sent anyway (stop must get through).
+    bool uart_half_duplex_{false};
+    static constexpr std::chrono::milliseconds kTxQuietMin{3};
+    static constexpr std::chrono::milliseconds kTxQuietMax{9};
+    static constexpr std::chrono::milliseconds kTxSilent{60};
+    std::vector<uint8_t> tx_velocity_, tx_pid_;  // latest pending frames, empty = none
+    std::chrono::steady_clock::time_point last_rx_{};
+    bool tx_slot_used_{false};                   // one frame per STM32 burst
+    uint64_t tx_in_gap_{0}, tx_blind_{0};
+    rclcpp::TimerBase::SharedPtr serial_timer_;
 
     // Robot parameters
     double radius_{0.05};
