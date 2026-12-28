@@ -3,8 +3,12 @@ sick_tim_5xx:
     hostname: "192.168.1.77"
     port: 2112
     frame_id: "laser_frame"
-    min_ang: -2.35619449
-    max_ang: 2.35619449
+    # The driver reads PARAM_MIN_ANG / PARAM_MAX_ANG (min_ang / max_ang are ignored).
+    # +-115 deg: beyond that the beams hit the robot's own body; the edge beams
+    # (118-124 deg) returned false points 0.2-0.6 m away, i.e. phantom obstacles
+    # beside the robot that made Nav2 refuse to turn in place (2026-12-28).
+    PARAM_MIN_ANG: -2.00712864
+    PARAM_MAX_ANG: 2.00712864
     skip: 0
     time_offset: 0.0
     auto_reconnect: true
