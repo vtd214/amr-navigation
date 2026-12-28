@@ -11,7 +11,17 @@
           <RecoveryNode number_of_retries="1" name="ComputePathThroughPoses">
             <ReactiveSequence>
               <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="0.7"/>
-              <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+              <Fallback name="KeepPathWhileValid">
+                <!-- TIV: keep the current path while it is still free (new goal or blocked path: plan again).
+                     Planning every second made the path jump between two routes when obstacle cells flickered. -->
+                <ReactiveSequence>
+                  <Inverter>
+                    <GlobalUpdatedGoal/>
+                  </Inverter>
+                  <IsPathValid path="{path}"/>
+                </ReactiveSequence>
+                <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+              </Fallback>
             </ReactiveSequence>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>
@@ -23,20 +33,30 @@
             <FollowPath path="{path}" controller_id="FollowPath"/>
             <Wait wait_duration="1"/><!-- TIV: local costmap is NOT cleared: it remembers obstacles in the rear blind spot -->
           </RecoveryNode>
-          <BackUp backup_dist="0.5" backup_speed="0.05" time_allowance="15"/>
+          <Sequence name="BackUpAndReplan">
+            <BackUp backup_dist="0.5" backup_speed="0.05" time_allowance="15"/>
+            <ForceSuccess>
+              <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+            </ForceSuccess>
+          </Sequence>
         </RecoveryNode>
       </PipelineSequence>
       <ReactiveFallback name="RecoveryFallback">
         <GoalUpdated/>
-        <RoundRobin name="RecoveryActions">
-          <Sequence name="ClearingActions">
-            <!-- TIV: local costmap is NOT cleared: it remembers obstacles now in the rear blind spot -->
-            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
-          </Sequence>
-          <Spin spin_dist="1.57"/>
-          <Wait wait_duration="5"/>
-          <!-- TIV: no BackUp here (lidar blind behind), it is only used when FollowPath is stuck -->
-        </RoundRobin>
+        <Sequence name="RecoverAndReplan">
+          <RoundRobin name="RecoveryActions">
+            <Sequence name="ClearingActions">
+              <!-- TIV: local costmap is NOT cleared: it remembers obstacles now in the rear blind spot -->
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <Spin spin_dist="1.57"/>
+            <Wait wait_duration="5"/>
+            <!-- TIV: no BackUp here (lidar blind behind), it is only used when FollowPath is stuck -->
+          </RoundRobin>
+          <ForceSuccess>
+            <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+          </ForceSuccess>
+        </Sequence>
       </ReactiveFallback>
     </RecoveryNode>
   </BehaviorTree>

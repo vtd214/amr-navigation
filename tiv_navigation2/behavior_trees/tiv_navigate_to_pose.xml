@@ -1,6 +1,6 @@
 
 <!--
-  This Behavior Tree replans the global path periodically at 1 Hz and it also has
+  This Behavior Tree replans the global path only when it is blocked or the goal changes, and it also has
   recovery actions specific to planning / control as well as general system issues.
   This will be continuous if a kinematically valid planner is selected.
 -->
@@ -10,7 +10,17 @@
       <PipelineSequence name="NavigateWithReplanning">
         <RateController hz="1.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
-            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            <Fallback name="KeepPathWhileValid">
+              <!-- TIV: keep the current path while it is still free (new goal or blocked path: plan again).
+                   Planning every second made the path jump between two routes when obstacle cells flickered. -->
+              <ReactiveSequence>
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            </Fallback>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>
         </RateController>
@@ -21,20 +31,30 @@
             <FollowPath path="{path}" controller_id="FollowPath"/>
             <Wait wait_duration="1"/><!-- TIV: local costmap is NOT cleared: it remembers obstacles in the rear blind spot -->
           </RecoveryNode>
-          <BackUp backup_dist="0.5" backup_speed="0.05" time_allowance="15"/>
+          <Sequence name="BackUpAndReplan">
+            <BackUp backup_dist="0.5" backup_speed="0.05" time_allowance="15"/>
+            <ForceSuccess>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            </ForceSuccess>
+          </Sequence>
         </RecoveryNode>
       </PipelineSequence>
       <ReactiveFallback name="RecoveryFallback">
         <GoalUpdated/>
-        <RoundRobin name="RecoveryActions">
-          <Sequence name="ClearingActions">
-            <!-- TIV: local costmap is NOT cleared: it remembers obstacles now in the rear blind spot -->
-            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
-          </Sequence>
-          <Spin spin_dist="1.57"/>
-          <Wait wait_duration="5"/>
-          <!-- TIV: no BackUp here (lidar blind behind), it is only used when FollowPath is stuck -->
-        </RoundRobin>
+        <Sequence name="RecoverAndReplan">
+          <RoundRobin name="RecoveryActions">
+            <Sequence name="ClearingActions">
+              <!-- TIV: local costmap is NOT cleared: it remembers obstacles now in the rear blind spot -->
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <Spin spin_dist="1.57"/>
+            <Wait wait_duration="5"/>
+            <!-- TIV: no BackUp here (lidar blind behind), it is only used when FollowPath is stuck -->
+          </RoundRobin>
+          <ForceSuccess>
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+          </ForceSuccess>
+        </Sequence>
       </ReactiveFallback>
     </RecoveryNode>
   </BehaviorTree>
