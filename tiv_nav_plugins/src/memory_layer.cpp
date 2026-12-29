@@ -13,6 +13,7 @@
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
+#include "seen.hpp"
 
 namespace tiv_nav
 {
@@ -38,6 +39,8 @@ public:
     range_ = p("range", 5.0);
     clear_range_ = p("clear_range", 6.0);
     keep_ = p("keep_seconds", 90.0);
+    old_ = p("old_seconds", 4.0);
+    near_ = p("old_distance", 0.8);
     l_ = p("half_length", 0.30);
     w_ = p("half_width", 0.22);
     rclcpp::SubscriptionOptions o;
@@ -74,6 +77,9 @@ public:
     for (const auto & q : fp) {fl = std::max(fl, std::abs(q.x)); fw = std::max(fw, std::abs(q.y));}
     // the footprint outline is checked cell by cell: also free the cells it only touches
     fl += 0.71 * m.getResolution(); fw += 0.71 * m.getResolution();
+    const bool whole = !layered_costmap_->isRolling();     // the global costmap: the planner wants to know
+    std::vector<SeenPoint> pts;
+    std::vector<unsigned int> mine;
     std::lock_guard<std::mutex> lock(mu_);
     if (cells_.empty()) {return;}
     const double c = std::cos(a), s = std::sin(a), cb = std::cos(ba), sb = std::sin(ba);
@@ -87,8 +93,16 @@ public:
           if (std::abs(dx * cb + dy * sb) < fl && std::abs(-dx * sb + dy * cb) < fw) {continue;}
         }
         unsigned int mx, my;
-        if (m.worldToMap(wx, wy, mx, my)) {m.setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);}
+        if (!m.worldToMap(wx, wy, mx, my)) {continue;}
+        if (whole) {
+          pts.push_back({wx, wy, now_ - q.seen > old_ && (!body || std::hypot(wx - bx, wy - by) > near_)});
+          if (m.getCost(mx, my) != nav2_costmap_2d::LETHAL_OBSTACLE) {mine.push_back(m.getIndex(mx, my));}
+        }
+        m.setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
       }
+    }
+    if (whole) {
+      SeenObjects::get().set(std::move(pts), std::move(mine), m.getSizeInCellsX(), m.getSizeInCellsY(), m.getOriginX(), m.getOriginY());
     }
   }
 
@@ -151,7 +165,7 @@ private:
   }
 
   std::string frame_, base_;
-  double hit_, miss_, cap_, mark_, range_, clear_range_, keep_, l_, w_;
+  double hit_, miss_, cap_, mark_, range_, clear_range_, keep_, old_, near_, l_, w_;
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr sub_;
   std::mutex mu_;
   std::vector<Cell> cells_;

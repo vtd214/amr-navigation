@@ -17,6 +17,7 @@
 #include "nav2_util/node_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "blocked.hpp"
+#include "seen.hpp"
 
 namespace tiv_nav
 {
@@ -51,6 +52,7 @@ public:
     w_ = p("half_width", 0.22);
     pad_ = p("padding", 0.03);
     pad_min_ = p("padding_min", 0.02);
+    pad_tight_ = p("padding_tight", 0.015);
     pad_keep_ = p("padding_keep", 0.01);
     goal_radius_ = p("goal_radius", 0.30);
     max_rev_ = p("max_reverse", 0.5);
@@ -64,24 +66,37 @@ public:
   {
     auto t0 = std::chrono::steady_clock::now();
     const Pose s = from(start.pose), g = from(goal.pose);
-    load(s);
     const bool same = !last_.empty() && std::hypot(g.x - last_goal_.x, g.y - last_goal_.y) < 0.01 &&
       std::abs(wrap(g.a - last_goal_.a)) < 0.02;
     blocked_ = BlockedMoves::get().recent();
     bool news = false;     // the controller could not do a move of the current path
     for (const auto & b : blocked_) {news = news || b.t > made_;}
+    load(s, !(same && loose_));
     if (same && !news) {
       auto rest = remaining(s);
       if (!rest.empty()) {return message(rest, goal.header.frame_id);}
     }
+    if (same && loose_) {load(s, true);}
     last_.clear();
     std::vector<Pose> path;
     int how = 0;
     // enough room first, then the 2 cm the controller accepts; reverse only when forward and turning find nothing
-    for (const auto & t : {std::pair<double, bool>{pad_, false}, {pad_min_, false}, {pad_, true}, {pad_min_, true}}) {
-      ++how;
-      if (search(s, g, t.first, t.second, path)) {break;}
+    const auto tries = [&]() {
+        for (const auto & t : {std::pair<double, bool>{pad_, false}, {pad_min_, false}, {pad_, true}, {pad_min_, true}}) {
+          ++how;
+          if (search(s, g, t.first, t.second, path)) {return true;}
+        }
+        return false;
+      };
+    loose_ = false;
+    if (!tries() && old_) {
+      // something remembered may be gone by now: go and look, the lidar decides when the robot is there
+      load(s, false);
+      loose_ = tries();
+      if (!loose_) {load(s, true);}
     }
+    // last of all the margin the controller itself keeps when it follows the line slowly
+    if (path.empty()) {how = 9; search(s, g, pad_tight_, true, path);}
     if (path.empty()) {throw nav2_core::PlannerException("no way for the body to the goal");}
     last_ = path;
     last_goal_ = g;
@@ -109,25 +124,38 @@ private:
     return false;
   }
 
-  // copy the lethal cells and their distance field
-  void load(const Pose & s)
+  // the lethal cells in 2.5 cm and their distance field; with_old: also objects not seen for a while
+  void load(const Pose & s, bool with_old)
   {
     auto * c = ros_->getCostmap();
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*c->getMutex());
-    W_ = c->getSizeInCellsX(); H_ = c->getSizeInCellsY(); r_ = c->getResolution();
-    ox_ = c->getOriginX(); oy_ = c->getOriginY();
-    occ_.assign(W_ * H_, 0);
-    const double m = 0.04;
-    for (int j = 0; j < H_; ++j) {
-      for (int i = 0; i < W_; ++i) {
-        if (c->getCost(i, j) != nav2_costmap_2d::LETHAL_OBSTACLE) {continue;}
-        const double dx = ox_ + (i + .5) * r_ - s.x, dy = oy_ + (j + .5) * r_ - s.y;
-        const double u = std::abs(dx * std::cos(s.a) + dy * std::sin(s.a)), v = std::abs(-dx * std::sin(s.a) + dy * std::cos(s.a));
-        if (u < l_ + m && v < w_ + m) {continue;}
-        occ_[j * W_ + i] = 1;
-      }
-    }
+    const int w = c->getSizeInCellsX(), h = c->getSizeInCellsY();
+    const double r = c->getResolution();
+    const int fine = std::max(1, int(std::lround(r / 0.025)));
+    ox_ = c->getOriginX(); oy_ = c->getOriginY(); r_ = r / fine; W_ = w * fine; H_ = h * fine;
+    std::vector<uint8_t> big(w * h);
+    for (int k = 0; k < w * h; ++k) {big[k] = c->getCharMap()[k] == nav2_costmap_2d::LETHAL_OBSTACLE;}
     lock.unlock();
+    std::vector<SeenPoint> pts;
+    std::vector<unsigned int> mine;
+    if (SeenObjects::get().read(w, h, ox_, oy_, pts, mine)) {for (const auto k : mine) {big[k] = 0;}}
+    occ_.assign(W_ * H_, 0);
+    old_ = 0;
+    const double m = 0.04, cs = std::cos(s.a), sn = std::sin(s.a);
+    const auto mark = [&](int i, int j) {
+        const double dx = ox_ + (i + .5) * r_ - s.x, dy = oy_ + (j + .5) * r_ - s.y;
+        if (std::abs(dx * cs + dy * sn) < l_ + m && std::abs(-dx * sn + dy * cs) < w_ + m) {return;}
+        occ_[j * W_ + i] = 1;
+      };
+    for (int j = 0; j < H_; ++j) {
+      for (int i = 0; i < W_; ++i) {if (big[(j / fine) * w + i / fine]) {mark(i, j);}}
+    }
+    for (const auto & p : pts) {
+      if (p.old) {++old_;}
+      if (p.old && !with_old) {continue;}
+      const int i = std::floor((p.x - ox_) / r_), j = std::floor((p.y - oy_) / r_);
+      if (i >= 0 && j >= 0 && i < W_ && j < H_) {mark(i, j);}
+    }
     // squared distance transform (Felzenszwalb), rows then columns
     dist_.assign(W_ * H_, 0.f);
     for (int k = 0; k < W_ * H_; ++k) {dist_[k] = occ_[k] ? 0.f : 1e8f;}
@@ -349,7 +377,7 @@ private:
   rclcpp::Clock::SharedPtr clock_;
   std::string name_;
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> ros_;
-  double l_, w_, pad_, pad_min_, pad_keep_, goal_radius_, max_rev_;
+  double l_, w_, pad_, pad_min_, pad_tight_, pad_keep_, goal_radius_, max_rev_;
   int W_{0}, H_{0};
   double r_{0.05}, ox_{0}, oy_{0};
   std::vector<uint8_t> occ_;
@@ -359,6 +387,8 @@ private:
   std::chrono::steady_clock::time_point made_{};
   Pose last_goal_{0, 0, 0};
   size_t at_{0};
+  bool loose_{false};
+  int old_{0};
 };
 }  // namespace tiv_nav
 PLUGINLIB_EXPORT_CLASS(tiv_nav::BodyPlanner, nav2_core::GlobalPlanner)

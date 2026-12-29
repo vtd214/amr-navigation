@@ -58,6 +58,14 @@ public:
 
   void setPlan(const nav_msgs::msg::Path & path) override
   {
+    // the planner gives the rest of the same path again: just go on
+    if (k_ < sec_.size() && !path.poses.empty() && !raw_.poses.empty() && path.poses.size() <= raw_.poses.size()) {
+      const size_t off = raw_.poses.size() - path.poses.size();
+      bool same = path.header.frame_id == raw_.header.frame_id;
+      for (size_t i = 0; same && i < path.poses.size(); ++i) {same = path.poses[i].pose == raw_.poses[off + i].pose;}
+      if (same) {return;}
+    }
+    raw_ = path;
     header_ = path.header;
     sec_.clear();
     k_ = 0;
@@ -279,6 +287,7 @@ private:
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> ros_;
   double l_, w_, wz_, vb_;
   std_msgs::msg::Header header_;
+  nav_msgs::msg::Path raw_;
   std::vector<Section> sec_;
   size_t k_{0};
   bool fresh_{true}, turning_{false};

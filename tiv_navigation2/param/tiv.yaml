@@ -159,6 +159,7 @@ planner_server:
       half_width: 0.22
       padding: 0.03
       padding_min: 0.02       # not less than footprint_padding of the local costmap
+      padding_tight: 0.015    # only when nothing else is left, driven slowly
       padding_keep: 0.01      # a path already chosen is kept until this is touched
       goal_radius: 0.30       # goal pose too tight for the body: end at the nearest pose that fits
       max_reverse: 0.5        # only used when driving forward and turning find no way
