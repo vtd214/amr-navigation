@@ -6,6 +6,8 @@
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
+    <!-- TIV: planner GridBased checks the real rectangle at every heading; Loose (circle of the half width) is only
+         used when that finds nothing, for example with the start touching a cell. -->
     <RecoveryNode number_of_retries="6" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithReplanning">
         <RateController hz="1.0">
@@ -29,24 +31,26 @@
                   </Delay>
                 </Fallback>
               </Sequence>
-              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+              <Fallback><ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/><ComputePathToPose goal="{goal}" path="{path}" planner_id="Loose"/></Fallback>
             </Fallback>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>
         </RateController>
-        <!-- TIV: still stuck after a wait and a second try: slow reverse out of a pocket too narrow to turn in.
-             The lidar is blind behind (130 deg): only obstacles the local costmap remembers stop it. -->
-        <RecoveryNode number_of_retries="1" name="FollowPath">
-          <RecoveryNode number_of_retries="1" name="FollowPathRetry">
-            <FollowPath path="{path}" controller_id="FollowPath"/>
-            <Wait wait_duration="1"/><!-- TIV: local costmap is NOT cleared: it remembers obstacles in the rear blind spot -->
-          </RecoveryNode>
-          <Sequence name="BackUpAndReplan">
-            <BackUp backup_dist="0.5" backup_speed="0.05" time_allowance="15"/>
-            <ForceSuccess>
-              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
-            </ForceSuccess>
-          </Sequence>
+        <!-- TIV: stuck: turn_room (scripts/turn_room.py) drives at most 0.5 m forward or slowly back to the nearest place
+             wide enough to turn, and turns to the path. No such place: slow reverse as far as both maps show free, at most 0.5 m.
+             The lidar is blind behind (130 deg): only obstacles the local costmap remembers stop a reverse,
+             so the local costmap is never cleared here. -->
+        <RecoveryNode number_of_retries="2" name="FollowPath">
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <Fallback name="TurnRoomOrBackUpOrWait">
+            <Sequence name="MoveAndReplan">
+              <BackUp server_name="turn_room" backup_dist="0.5" backup_speed="0.05" time_allowance="40"/>
+              <ForceSuccess>
+                <Fallback><ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/><ComputePathToPose goal="{goal}" path="{path}" planner_id="Loose"/></Fallback>
+              </ForceSuccess>
+            </Sequence>
+            <Wait wait_duration="1"/>
+          </Fallback>
         </RecoveryNode>
       </PipelineSequence>
       <ReactiveFallback name="RecoveryFallback">
@@ -57,12 +61,14 @@
               <!-- TIV: local costmap is NOT cleared: it remembers obstacles now in the rear blind spot -->
               <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             </Sequence>
-            <Spin spin_dist="1.57"/>
+            <!-- TIV: no Spin 1.57: it turned without looking for room first and touched an object in simulation;
+                 turns only come from turn_room, which checks the whole turn -->
+            <BackUp server_name="turn_room" backup_dist="0.5" backup_speed="0.05" time_allowance="40"/>
             <Wait wait_duration="5"/>
             <!-- TIV: no BackUp here (lidar blind behind), it is only used when FollowPath is stuck -->
           </RoundRobin>
           <ForceSuccess>
-            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            <Fallback><ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/><ComputePathToPose goal="{goal}" path="{path}" planner_id="Loose"/></Fallback>
           </ForceSuccess>
         </Sequence>
       </ReactiveFallback>

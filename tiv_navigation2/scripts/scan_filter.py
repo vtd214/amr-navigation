@@ -7,9 +7,14 @@ A real object seen from < 0.8 m covers at least three beams (0.333 deg) unless i
 Only lone groups of max_beams beams are dropped (set to NaN: neither marked nor used for clearing).
 Larger groups are always kept, also inside the body, so a covered lidar still stops the robot.
 AMCL keeps using the raw /scan.
+
+It also stops the robot when the lidar goes silent: with no /scan for scan_timeout seconds every Nav2 goal is cancelled
+(the costmaps would keep their last picture and the robot would drive blind). Send the goal again once /scan is back.
 """
+import time
 import numpy as np
 import rclpy
+from action_msgs.srv import CancelGoal
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
@@ -31,9 +36,29 @@ class ScanFilter(Node):
         self.near = self.declare_parameter('near', 0.8).value
         self.max_beams = self.declare_parameter('max_beams', 2).value
         self.pub = self.create_publisher(LaserScan, 'scan_filtered', qos_profile_sensor_data)
+        self.timeout = self.declare_parameter('scan_timeout', 1.0).value
+        self.last = None  # nothing to guard before the first scan
+        self.lost = False
+        self.cancel = [self.create_client(CancelGoal, a + '/_action/cancel_goal') for a in
+                       ('follow_waypoints', 'navigate_through_poses', 'navigate_to_pose')]
+        self.create_timer(0.1, self.watch)
         self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
 
+    def watch(self):
+        if self.last is None or time.monotonic() - self.last < self.timeout:
+            return
+        if not self.lost:
+            self.lost = True
+            self.get_logger().error(f'no /scan for {self.timeout:.1f} s: cancelling the Nav2 goals')
+        for c in self.cancel:  # empty request = all goals; repeated, so a goal sent while blind is cancelled too
+            if c.service_is_ready():
+                c.call_async(CancelGoal.Request())
+
     def on_scan(self, msg):
+        self.last = time.monotonic()
+        if self.lost:
+            self.lost = False
+            self.get_logger().info('/scan is back, goals are accepted again')
         r = np.array(msg.ranges, dtype=np.float32)
         if len(r):
             drop = stray(r, self.near, self.max_beams)
