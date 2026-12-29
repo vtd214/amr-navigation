@@ -1,0 +1,3 @@
+<library path="tiv_nav_plugins">
+  <class type="tiv_nav::MemoryLayer" base_class_type="nav2_costmap_2d::Layer"><description>Lidar obstacles with a memory: needs a few hits to mark, many free looks to forget</description></class>
+</library>

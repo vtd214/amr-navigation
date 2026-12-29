@@ -12,6 +12,7 @@
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_util/node_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
+#include "blocked.hpp"
 #include "pluginlib/class_loader.hpp"
 
 namespace tiv_nav
@@ -90,6 +91,18 @@ public:
   geometry_msgs::msg::TwistStamped computeVelocityCommands(
     const geometry_msgs::msg::PoseStamped & pose, const geometry_msgs::msg::Twist & vel, nav2_core::GoalChecker * gc) override
   {
+    const auto c = compute(pose, vel, gc);
+    static const char * K[] = {"forward", "turn", "reverse"};
+    if (k_ < sec_.size() && ++count_ % 10 == 0) {
+      RCLCPP_DEBUG(logger_, "section %zu/%zu %s v %.2f w %.2f still %d", k_ + 1, sec_.size(), K[sec_[k_].kind], c.twist.linear.x, c.twist.angular.z, still_);
+    }
+    return c;
+  }
+
+private:
+  geometry_msgs::msg::TwistStamped compute(
+    const geometry_msgs::msg::PoseStamped & pose, const geometry_msgs::msg::Twist & vel, nav2_core::GoalChecker * gc)
+  {
     geometry_msgs::msg::TwistStamped cmd;
     cmd.header = pose.header;
     const Pose o{pose.pose.position.x, pose.pose.position.y, yaw(pose.pose.orientation)};
@@ -100,6 +113,7 @@ public:
       r = {t.translation.x + o.x * std::cos(a) - o.y * std::sin(a), t.translation.y + o.x * std::sin(a) + o.y * std::cos(a), wrap(o.a + a)};
     } catch (const std::exception & e) {throw nav2_core::PlannerException(std::string("no transform to the plan: ") + e.what());}
 
+    map_ = r;
     while (k_ < sec_.size()) {
       Section & s = sec_[k_];
       const Pose & e = s.p.back();
@@ -115,22 +129,7 @@ public:
       const double back = (r.x - e.x) * std::cos(e.a) + (r.y - e.y) * std::sin(e.a);   // > 0: robot is in front of the end
       if (s.kind == REVERSE) {
         if (dist < 0.03 || (back < 0.01 && dist < 0.3)) {next(); continue;}
-        size_t i = 0;
-        double bd = 1e9;
-        for (size_t j = 0; j < s.p.size(); ++j) {
-          const double d = std::hypot(s.p[j].x - r.x, s.p[j].y - r.y);
-          if (d < bd) {bd = d; i = j;}
-        }
-        const Pose & q = s.p[std::min(i + 1, s.p.size() - 1)];
-        const double ey = -(q.x - r.x) * std::sin(q.a) + (q.y - r.y) * std::cos(q.a);
-        const double wz = std::clamp(1.5 * wrap(q.a - 1.5 * ey - r.a), -0.2, 0.2);
-        for (double d = 0.03; d < 0.1; d += 0.03) {
-          if (!free({o.x - d * std::cos(o.a), o.y - d * std::sin(o.a), o.a + wz * d / vb_ * 0.5})) {
-            throw nav2_core::PlannerException("something behind, not reversing");
-          }
-        }
-        cmd.twist.linear.x = -vb_;
-        cmd.twist.angular.z = wz;
+        cmd.twist = creep(s, o, r, -1);
         return cmd;
       }
       const bool last = k_ + 1 == sec_.size();
@@ -153,8 +152,29 @@ public:
         turning_ = false;
         fresh_ = false;
         inner_->setPlan(message(s));
+        still_ = 0;
       }
-      cmd = inner_->computeVelocityCommands(pose, vel, gc);
+      // right beside an object the sampling controller may find nothing and stand still: then follow the
+      // planned line slowly for a while, with the body checked against the costmap
+      const double now = rclcpp::Time(pose.header.stamp).seconds();
+      if (now < creep_until_) {
+        cmd.twist = creep(s, o, r, 1);
+        return cmd;
+      }
+      std::string why;
+      try {cmd = inner_->computeVelocityCommands(pose, vel, gc);} catch (const std::exception & e) {
+        why = e.what();     // MPPI "Optimizer fail" is no PlannerException and would abort the goal at once
+        still_ = 12;
+      }
+      if (!why.empty() || std::hypot(cmd.twist.linear.x, 0.3 * cmd.twist.angular.z) < 0.02) {++still_;} else {still_ = 0;}
+      if (still_ >= 12) {     // 0.6 s at 20 Hz
+        still_ = 0;
+        cmd.twist = creep(s, o, r, 1);
+        creep_until_ = now + 2.5;
+        RCLCPP_INFO(logger_, "standing still, following the line slowly");
+        return cmd;
+      }
+      if (!why.empty()) {throw nav2_core::PlannerException(why);}
       if (!last) {     // arrive slowly where the robot has to stop anyway, same curve
         const double f = std::clamp(dist / 0.15, 0.35, 1.0);
         cmd.twist.linear.x *= f;
@@ -171,17 +191,50 @@ public:
 private:
   void next() {++k_; fresh_ = true; turning_ = false;}
 
+  // follow the section line at low speed, dir 1 forward / -1 backward; throws when the body would touch something
+  geometry_msgs::msg::Twist creep(const Section & s, const Pose & o, const Pose & r, int dir)
+  {
+    size_t i = 0;
+    double bd = 1e9;
+    for (size_t j = 0; j < s.p.size(); ++j) {
+      const double d = std::hypot(s.p[j].x - r.x, s.p[j].y - r.y);
+      if (d < bd) {bd = d; i = j;}
+    }
+    const Pose & q = s.p[std::min(i + 1, s.p.size() - 1)];
+    const double ey = -(q.x - r.x) * std::sin(q.a) + (q.y - r.y) * std::cos(q.a);
+    geometry_msgs::msg::Twist t;
+    t.linear.x = dir * vb_;
+    t.angular.z = std::clamp(1.5 * wrap(q.a + dir * 1.5 * ey - r.a), -0.2, 0.2);
+    for (double d = 0.03; d < 0.1; d += 0.03) {
+      if (!free({o.x + dir * d * std::cos(o.a), o.y + dir * d * std::sin(o.a), o.a + t.angular.z * d / vb_ * 0.5}, margin(o))) {
+        BlockedMoves::get().add(r.x, r.y, r.a, dir, 0);
+        throw nav2_core::PlannerException(dir < 0 ? "something behind, not reversing" : "something ahead, not creeping on");
+      }
+    }
+    return t;
+  }
+
+  // how deep the nearest object may be inside the margin: not at all, or not deeper than it already is,
+  // so the robot can leave a place beside an object but never gets nearer to it
+  double margin(const Pose & o) const {const double d = depth(o); return d > 0 ? d + 0.002 : 0.0;}
+
   double turn(const Pose & o, double left)
   {
+    const double cut = margin(o);
     const double look = std::min(std::abs(left), 0.3);
     for (double d = 0.06; d <= look + 1e-6; d += 0.06) {
-      if (!free({o.x, o.y, o.a + std::copysign(d, left)})) {throw nav2_core::PlannerException("no room to turn here");}
+      if (!free({o.x, o.y, o.a + std::copysign(d, left)}, cut)) {
+        BlockedMoves::get().add(map_.x, map_.y, map_.a, 0, left > 0 ? 1 : -1);
+        throw nav2_core::PlannerException("no room to turn here");
+      }
     }
     return std::copysign(std::clamp(1.5 * std::abs(left), 0.12, wz_), left);
   }
 
-  // no lethal cell inside the rectangle
-  bool free(const Pose & p) const
+  bool free(const Pose & p, double cut) const {return depth(p) <= cut;}
+
+  // how far the deepest lethal cell is inside the rectangle with its margin, 0: none
+  double depth(const Pose & p) const
   {
     auto * c = ros_->getCostmap();
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*c->getMutex());
@@ -189,14 +242,15 @@ private:
     const int W = c->getSizeInCellsX(), H = c->getSizeInCellsY();
     const int i0 = std::max(0, int((p.x - e - c->getOriginX()) / r)), i1 = std::min(W - 1, int((p.x + e - c->getOriginX()) / r));
     const int j0 = std::max(0, int((p.y - e - c->getOriginY()) / r)), j1 = std::min(H - 1, int((p.y + e - c->getOriginY()) / r));
+    double m = 0;
     for (int j = j0; j <= j1; ++j) {
       for (int i = i0; i <= i1; ++i) {
         if (c->getCost(i, j) != nav2_costmap_2d::LETHAL_OBSTACLE) {continue;}
         const double dx = c->getOriginX() + (i + .5) * r - p.x, dy = c->getOriginY() + (j + .5) * r - p.y;
-        if (std::abs(dx * cs + dy * sn) < l_ && std::abs(-dx * sn + dy * cs) < w_) {return false;}
+        m = std::max(m, std::min(l_ - std::abs(dx * cs + dy * sn), w_ - std::abs(-dx * sn + dy * cs)));
       }
     }
-    return true;
+    return m;
   }
 
   nav_msgs::msg::Path message(const Section & s) const
@@ -228,7 +282,9 @@ private:
   std::vector<Section> sec_;
   size_t k_{0};
   bool fresh_{true}, turning_{false};
-  Pose end_{0, 0, 0};
+  int still_{0}, count_{0};
+  double creep_until_{0};
+  Pose end_{0, 0, 0}, map_{0, 0, 0};
 };
 }  // namespace tiv_nav
 PLUGINLIB_EXPORT_CLASS(tiv_nav::SectionController, nav2_core::Controller)

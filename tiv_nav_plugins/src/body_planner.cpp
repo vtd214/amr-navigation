@@ -16,6 +16,7 @@
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_util/node_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
+#include "blocked.hpp"
 
 namespace tiv_nav
 {
@@ -66,7 +67,10 @@ public:
     load(s);
     const bool same = !last_.empty() && std::hypot(g.x - last_goal_.x, g.y - last_goal_.y) < 0.01 &&
       std::abs(wrap(g.a - last_goal_.a)) < 0.02;
-    if (same) {
+    blocked_ = BlockedMoves::get().recent();
+    bool news = false;     // the controller could not do a move of the current path
+    for (const auto & b : blocked_) {news = news || b.t > made_;}
+    if (same && !news) {
       auto rest = remaining(s);
       if (!rest.empty()) {return message(rest, goal.header.frame_id);}
     }
@@ -82,6 +86,7 @@ public:
     last_ = path;
     last_goal_ = g;
     at_ = 0;
+    made_ = std::chrono::steady_clock::now();
     RCLCPP_INFO(
       logger_, "new path: try %d, %zu poses, end %.2f m / %.0f deg from the goal, %.0f ms", how, path.size(),
       std::hypot(path.back().x - g.x, path.back().y - g.y), std::abs(wrap(path.back().a - g.a)) * 180 / PI,
@@ -94,6 +99,14 @@ private:
   {
     const auto & q = p.orientation;
     return {p.position.x, p.position.y, std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))};
+  }
+
+  bool barred(const Pose & p, int dir, int sign) const
+  {
+    for (const auto & b : blocked_) {
+      if (b.dir == dir && b.sign == sign && std::hypot(b.x - p.x, b.y - p.y) < 0.05 && std::abs(wrap(b.a - p.a)) < 0.2) {return true;}
+    }
+    return false;
   }
 
   // copy the lethal cells and their distance field
@@ -249,10 +262,11 @@ private:
       if (seen[cell(n.p.x, n.p.y) * NT + bin(n.p.a)] != k) {continue;}
       const double dg = std::hypot(n.p.x - g.x, n.p.y - g.y), da = std::abs(wrap(n.p.a - g.a));
       if (dg < goal_radius_) {
-        const float t = n.g + 4.0 * std::max(0.0, dg - 0.04) + 1.2 * std::max(0.0, da - 0.07);
+        const float t = n.g + 4.0 * std::max(0.0, dg - 0.04) + 4.0 * std::max(0.0, da - 0.07);
         if (t < best) {best = t; bi = k;}
       }
       for (int turn = -1; turn <= 1; turn += 2) {
+        if (barred(n.p, 0, turn)) {continue;}
         State m = n;
         m.p.a = wrap(n.p.a + turn * 2 * PI / NT);
         m.parent = k; m.dir = 0; m.rev = 0;
@@ -261,6 +275,7 @@ private:
       }
       for (int dir = 1; dir >= (reverse ? -1 : 1); dir -= 2) {
         if (dir < 0 && n.rev + step > max_rev_) {continue;}
+        if (barred(n.p, dir, 0)) {continue;}
         for (const double c : {0.0, 1.25, -1.25, 2.5, -2.5}) {
           if (dir < 0 && std::abs(c) > 2) {continue;}
           State m = n;
@@ -340,6 +355,8 @@ private:
   std::vector<uint8_t> occ_;
   std::vector<float> dist_;
   std::vector<Pose> last_;
+  std::vector<Blocked> blocked_;
+  std::chrono::steady_clock::time_point made_{};
   Pose last_goal_{0, 0, 0};
   size_t at_{0};
 };
