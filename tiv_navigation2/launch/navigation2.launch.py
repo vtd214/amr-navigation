@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Navigation2 for the TIV AMR (remote PC), like turtlebot3_navigation2/navigation2.launch.py.
 
-  ros2 launch tiv_navigation2 navigation2.launch.py map:=$HOME/maps/tiv_room4.yaml
+  ros2 launch tiv_navigation2 navigation2.launch.py map:=$HOME/maps/tiv_room5.yaml
 Then in RViz: 2D Pose Estimate, then Nav2 Goal.
 """
 import os
@@ -22,7 +22,7 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time')
 
     return LaunchDescription([
-        DeclareLaunchArgument('map', default_value=os.path.expanduser('~/maps/tiv_room4.yaml')),
+        DeclareLaunchArgument('map', default_value=os.path.expanduser('~/maps/tiv_room5.yaml')),
         DeclareLaunchArgument('params_file', default_value=os.path.join(share, 'param', 'tiv.yaml')),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('use_rviz', default_value='true'),
