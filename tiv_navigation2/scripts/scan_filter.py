@@ -4,8 +4,9 @@
 The TiM5xx on TIV returns one or two lone beams closer than 0.8 m in about 90 % of the scans, some of
 them inside the robot body. One such point makes the controller believe it is in collision and stop.
 A real object seen from < 0.8 m covers at least three beams (0.333 deg) unless it is thinner than about 1 cm.
-Only lone groups of max_beams beams are dropped (set to NaN: neither marked nor used for clearing).
-Larger groups are always kept, also inside the body, so a covered lidar still stops the robot.
+It also returns groups of 3-12 beams 5-20 cm from the lens that are not there (2026-12-29). Closer than 0.8 m, groups of
+max_beams beams and groups narrower than 1 cm are dropped (set to NaN: neither marked nor used for clearing).
+Wider groups are always kept, also inside the body, so a covered lidar still stops the robot.
 AMCL keeps using the raw /scan.
 
 It also stops the robot when the lidar goes silent: with no /scan for scan_timeout seconds every Nav2 goal is cancelled
@@ -19,14 +20,17 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 
+BEAM = 0.00582  # rad between two beams
+
 
 def stray(r, near, max_beams):
-    """Mask of the beams in groups of at most max_beams neighbours whose nearest range is below near."""
+    """Mask of the beams in groups of at most max_beams neighbours, or narrower than 1 cm, whose nearest range is below near."""
     q = np.where(np.isfinite(r) & (r > 0.0), r, 99.0)
     cut = np.flatnonzero(np.abs(np.diff(q)) > 0.05 + 0.03 * np.minimum(q[1:], q[:-1])) + 1
     start = np.r_[0, cut]
     size = np.diff(np.r_[start, len(q)])
-    drop = (size <= max_beams) & (np.minimum.reduceat(q, start) < near)
+    rmin = np.minimum.reduceat(q, start)
+    drop = ((size <= max_beams) | (size * rmin * BEAM < 0.010)) & (rmin < near)
     return np.repeat(drop, size)
 
 
