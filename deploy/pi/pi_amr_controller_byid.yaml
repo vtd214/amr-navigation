@@ -1,0 +1,62 @@
+# pi_amr_controller params for tiv_bringup (from config_imu_tf_test.yaml). Names match what app_controller.cpp
+# actually declares. The node is named pi_amr_controller, so "/**" is used to
+# make sure the block applies whatever the node name is.
+# base_x = half wheelbase a, base_y = half track width b (measured 2026-12-18).
+# Chassis uses an O roller layout on purpose (research): wheel odometry cannot
+# observe yaw, so odom yaw / wz carry huge variances and yaw comes from the IMU.
+/**:
+  ros__parameters:
+    port_name: "/dev/serial/by-id/usb-1a86_USB_Single_Serial_58EC033367-if00"
+    uart_checksum: "crc16"      # firmware feature/uart-crc16 (d8f7a4f) flashed 2026-12-19
+    uart_half_duplex: true      # RS485 two-wire link: send only in the gap after an STM32 burst (2026-12-28: free-running TX lost up to 100 % of the telemetry)
+    wheel_radius: 0.0472          # 2026-12-21 tape: fwd 98 cm, back 96.5 cm per 100 cm commanded (0.0485 x 0.973)
+    firmware_wheel_radius: 0.0485 # STM32 WHEEL_DIAMETER_M 0.097 -> commands scaled x1.0275
+    base_x: 0.170055
+    base_y: 0.167845
+    lateral_sign: -1.0          # command sign kept as before; odom vy now REP-103
+    max_wheel_speed_mps: 2.0
+    max_gyro_z_rad_s: 10.0
+    imu_frame_id: "imu_link"
+    imu_gyro_z_scale: 1.0       # measured ~1.0045 on 2026-12-19, not applied yet
+    imu_gyro_z_variance: 1.0e-4
+    publish_tf: false           # robot_localization EKF publishes odom->base_footprint
+    odom_vx_variance: 1.0e-3
+    odom_vy_variance: 4.0e-3
+    odom_wz_variance: 1.0e3
+    odom_pose_xy_variance: 1.0e-2
+    odom_pose_yaw_variance: 1.0e3
+    # Yaw-rate loop on the IMU gyro z (feature/imu-yaw-rate-loop).
+    # Floor tests 2026-12-19 with wheel PI: body turned 0.25-0.37 of the
+    # commanded rate (roller slip). ki 4 / kp 1 give a loop crossover of
+    # ~1-1.5 rad/s for that plant gain; max_cmd 1.2 rad/s keeps every wheel
+    # below 0.41 m/s (k = base_x + base_y = 0.338 m), inside the tested range.
+    yaw_rate_loop_enable: true
+    yaw_rate_kp: 1.0
+    yaw_rate_ki: 4.0
+    yaw_rate_max_cmd: 0.7          # body rate saturates ~0.25 rad/s; higher only adds slip
+    yaw_rate_deadband: 0.02
+    yaw_rate_imu_timeout_s: 0.3    # IMU gaps up to 0.24 s seen with UART noise
+    yaw_rate_stall_ratio: 0.3
+    yaw_rate_stall_time_s: 3.0
+    yaw_rate_reverse_ratio: 0.5    # c90: comp alone turned 0.39 > 0.30 rad/s
+    # Spin-drift compensation, m/s per rad/s of commanded wz (REP-103 body
+    # frame). 0 = off; to be tuned on the floor (direction not known yet).
+    rotate_vx_comp: 0.0
+    rotate_vy_comp: 0.0            # 2026-12-21 wheels remounted (O): old -0.26 measured on wrong mounting, re-tune
+    # c1a 0: 50 cm, c1b -0.08 x sent~0.5: 25 cm, c1c -0.12 x sent~0.38: 17 cm (all left)
+    rotate_comp_source: "cmd"
+    rotate_comp_linear_deadband: 10.0  # 2026-12-20 arc vx0.1 wz0.2 8 s: comp only on pure spin -> tape (-30;136) cm vs EKF (56;51); comp always on -> tape (23;43) vs EKF (33;48)
+    rotate_vx_comp_abs: 0.0        # 2026-12-21 reset after wheel remount (was -0.08)
+    # Teleop precision (2026-12-21, after the wheel remount):
+    # raw tests: vy 0.1 -> body yaw -0.34 rad/s; raw wz 0.3 -> body 0.26 rad/s (89 %).
+    heading_hold_enable: true      # hold gyro heading while translating without a wz command
+    heading_hold_kp: 0.8           # 1.5 swung wz_sent to the 0.7 ceiling, heading +-5..10 deg
+    heading_hold_max_rate: 0.15
+    heading_hold_linear_min: 0.005
+    vy_yaw_ff: 3.8                 # per m/s of vy drive, cancels strafe-induced yaw
+    vy_gain: 1.0                   # 1.5: front/rear wheel speeds 0.39 vs -0.09 m/s at yaw-cmd peaks, robot shook (user teleop 12-21)
+    heading_hold_rate_kp: 0.3      # spin gains (1.0/4.0) rang at 0.7-1.2 s, gyro sd 0.1-0.27 rad/s (teleop bag 12-21)
+    heading_hold_rate_ki: 1.0
+    cmd_wheel_speed_max: 0.4       # motors reach ~0.47-0.50 m/s under load (teleop bag 12-21)
+    vx_per_vy: 0.175               # along-track drift was -0.175 m per m of vy cmd (both sides)
+    cmd_vel_timeout_s: 0.5         # re-apply last cmd at 50 Hz up to 0.5 s (= STM32 UART watchdog)
