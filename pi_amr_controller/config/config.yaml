@@ -1,6 +1,7 @@
 app_controller_node:
   ros__parameters:
     serial_port: "/dev/ttyACM0"
+    uart_checksum: "crc16"      # firmware STM32_OMMI feature/uart-crc16 (79beecc) latches CRC-16
 
     wheel_radius: 0.0485
     wheel_base_x: 0.25

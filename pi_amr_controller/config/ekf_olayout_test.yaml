@@ -1,0 +1,39 @@
+# TEST (feature/imu-tf-base-link): 2D EKF for the O-layout mecanum chassis.
+# Wheel odometry is trusted for vx, vy only; yaw rate comes from the BMI088
+# gyro (/imu/data, frame imu_link, rpy 0 verified by tilt tests 2026-12-18).
+# Floor characterisation 2026-12-19: encoders miss strafe-induced yaw and
+# over-report spin by 1.4-2.3x, so odom yaw / vyaw are NOT fused.
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0
+    sensor_timeout: 0.2
+    two_d_mode: true
+    publish_tf: true
+    print_diagnostics: true
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom
+
+    # [x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az]
+    odom0: /odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_differential: false
+    odom0_relative: false
+    odom0_queue_size: 10
+
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_differential: false
+    imu0_relative: false
+    imu0_remove_gravitational_acceleration: false
+    imu0_queue_size: 10

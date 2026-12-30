@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>tiv_cartographer</name>
+  <version>0.1.0</version>
+  <description>Cartographer 2D SLAM for the TIV AMR (adapted from turtlebot3_cartographer). Runs on the remote PC.</description>
+  <maintainer email="154497872+vtd214@users.noreply.github.com">Vo Tuan Dat</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>cartographer_ros</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

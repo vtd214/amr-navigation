@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!-- TEST variant of amr.urdf (feature/imu-tf-base-link), option A:
+     base_footprint = floor projection of the geometric centre (REP-120),
+     base_link      = wheel-axle height (wheel radius 0.0485 m),
+     laser_frame    = scan plane measured 112 mm above floor (0.0485 + 0.06365),
+     imu_link       = BMI088 at geometric centre, 60 mm above floor.
+     IMU rpy = 0: measured 2026-12-18 via SWD (front-up -> +ax, left-up -> +ay,
+     flat -> +az = +9.81, CCW turn -> yaw increases), i.e. firmware output is
+     already X forward, Y left, Z up (REP-103). -->
+<robot name="amr">
+  <link name="base_footprint"/>
+  <link name="base_link"/>
+  <link name="laser_frame"/>
+  <link name="imu_link"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.0485" rpy="0 0 0"/>
+  </joint>
+
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_frame"/>
+    <origin xyz="0.16458 0 0.06365" rpy="0 0 0"/>
+  </joint>
+
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0.0115" rpy="0 0 0"/>
+  </joint>
+</robot>

@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>tiv_bringup</name>
+  <version>0.1.0</version>
+  <description>Robot-side bringup for the TIV O-layout mecanum AMR, TurtleBot3 style: robot_state_publisher, pi_amr_controller, robot_localization EKF, SICK TiM5xx.</description>
+  <maintainer email="154497872+vtd214@users.noreply.github.com">Vo Tuan Dat</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>pi_amr_controller</exec_depend>
+  <exec_depend>robot_localization</exec_depend>
+  <exec_depend>sick_scan2</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

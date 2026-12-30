@@ -1,0 +1,24 @@
+# Xbox pad for the TIV O-layout robot (holonomic, slow for a small room).
+#   ros2 launch teleop_twist_joy teleop-launch.py joy_config:=xbox \
+#     config_filepath:=$(ros2 pkg prefix tiv_bringup)/share/tiv_bringup/config/teleop_joy_xbox.yaml
+# Hold the enable button (same as the stock xbox config) to drive.
+teleop_twist_joy_node:
+  ros__parameters:
+    axis_linear:            # left stick: vertical = forward, horizontal = sideways
+      x: 1
+      y: 0
+    scale_linear:
+      x: 0.15
+      y: 0.10
+    scale_linear_turbo:
+      x: 0.25
+      y: 0.15
+    axis_angular:           # right stick horizontal = turn
+      yaw: 3
+    scale_angular:
+      yaw: 0.3
+    scale_angular_turbo:
+      yaw: 0.5
+    enable_button: 2
+    enable_turbo_button: 5
+    require_enable_button: true
