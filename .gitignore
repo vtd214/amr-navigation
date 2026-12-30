@@ -3,3 +3,9 @@ build/
 install/
 log/
 __pycache__/
+# Qt Creator and local leftovers
+CMakeLists.txt.user*
+.qtcreator/
+.qtc/
+.cmake/
+*.bak
